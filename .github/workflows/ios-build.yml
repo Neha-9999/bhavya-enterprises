@@ -1,0 +1,80 @@
+
+name: iOS Build
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+jobs:
+  build-ios:
+    name: Build iOS App
+    runs-on: macos-15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build web app and sync Capacitor
+        run: npm run mobile:sync
+
+      - name: Check Xcode
+        run: xcodebuild -version
+
+      - name: Find iOS project
+        shell: bash
+        run: |
+          if [ -d ios/App/App.xcworkspace ]; then
+            echo "IOS_CONTAINER=-workspace ios/App/App.xcworkspace" >> "$GITHUB_ENV"
+          elif [ -d ios/App/App.xcodeproj ]; then
+            echo "IOS_CONTAINER=-project ios/App/App.xcodeproj" >> "$GITHUB_ENV"
+          else
+            echo "iOS Xcode project not found"
+            exit 1
+          fi
+
+      - name: Build iOS Simulator App
+        shell: bash
+        run: |
+          if [ -d ios/App/App.xcworkspace ]; then
+            xcodebuild \
+              -workspace ios/App/App.xcworkspace \
+              -scheme App \
+              -configuration Debug \
+              -sdk iphonesimulator \
+              -destination 'generic/platform=iOS Simulator' \
+              -derivedDataPath build/ios \
+              CODE_SIGNING_ALLOWED=NO \
+              build
+          else
+            xcodebuild \
+              -project ios/App/App.xcodeproj \
+              -scheme App \
+              -configuration Debug \
+              -sdk iphonesimulator \
+              -destination 'generic/platform=iOS Simulator' \
+              -derivedDataPath build/ios \
+              CODE_SIGNING_ALLOWED=NO \
+              build
+          fi
+
+      - name: Upload iOS Build Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Bhavya-Enterprises-iOS-Simulator
+          path: build/ios/Build/Products/Debug-iphonesimulator/
+          if-no-files-found: error
+          retention-days: 7
