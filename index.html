@@ -1,0 +1,2299 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, user-scalable=yes, viewport-fit=cover" />
+  <title>Bhavya Enterprises — Field Order App (Nashik)</title>
+  <link rel="stylesheet" href="/src/tailwind.css">
+  <!-- Google Fonts: Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <!-- Font Awesome Icons -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
+
+  <script type="module" src="./supabase-client.js"></script>
+  <style>
+    @media print {
+      body * { visibility: hidden !important; }
+      #invoice-print-area, #invoice-print-area * { visibility: visible !important; }
+      #invoice-print-area {
+        position: absolute;
+        left: 0;
+        top: 0;
+        width: 100%;
+        background: white;
+      }
+      #invoice-modal-close, #invoice-modal-actions { display: none !important; }
+      @page { size: A4; margin: 12mm; }
+    }
+    /* Custom scrollbar hiding for horizontal category pills */
+    .no-scrollbar::-webkit-scrollbar {
+      display: none;
+    }
+    .no-scrollbar {
+      -ms-overflow-style: none;
+      scrollbar-width: none;
+    }
+    /* High contrast outdoor touch feedback */
+    button:active {
+      transform: scale(0.98);
+    }
+    /* Prevent number input spinners */
+    input[type=number]::-webkit-inner-spin-button,
+    input[type=number]::-webkit-outer-spin-button {
+      -webkit-appearance: none;
+      margin: 0;
+    }
+    input[type=number] {
+      -moz-appearance: textfield;
+    }
+    .pb-24 {
+      padding-bottom: calc(6rem + env(safe-area-inset-bottom, 0px));
+    }
+    #floating-cart-bar {
+      bottom: calc(0.75rem + env(safe-area-inset-bottom, 0px));
+    }
+  </style>
+</head>
+<body class="bg-slate-100 text-slate-900 font-sans antialiased selection:bg-brand-500 selection:text-white pb-24">
+
+  <div id="offline-banner" class="hidden fixed inset-x-0 top-0 z-[120] bg-rose-700 px-4 py-2 text-center text-xs font-extrabold text-white" style="padding-top: calc(0.5rem + env(safe-area-inset-top, 0px));" role="status">
+    Network unavailable. Orders require an internet connection and are not queued offline.
+  </div>
+
+  <!-- Authentication Gate -->
+  <div id="auth-gate" class="fixed inset-0 z-[100] bg-slate-950/95 p-4 flex items-center justify-center">
+    <div class="w-full max-w-md bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden">
+      <div class="bg-slate-900 px-5 py-4 text-white">
+        <p class="text-lg font-black">Bhavya Enterprises</p>
+        <p class="text-xs text-slate-300">Nashik — Field Sales Portal</p>
+      </div>
+      <div class="p-5">
+        <p id="backend-state" class="mb-3 rounded-lg bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800">Loading secure backend configuration…</p>
+        <div id="login-form" class="space-y-3">
+          <label class="block text-xs font-bold text-slate-700" for="login-email">Work email</label>
+          <input id="login-email" type="email" autocomplete="username" placeholder="name@company.com" class="w-full rounded-xl border-2 border-slate-300 px-3 py-3 text-sm font-bold outline-none focus:border-brand-600" />
+          <label class="block text-xs font-bold text-slate-700" for="login-password">Password</label>
+          <input id="login-password" type="password" autocomplete="current-password" placeholder="Password" class="w-full rounded-xl border-2 border-slate-300 px-3 py-3 text-sm font-bold outline-none focus:border-brand-600" />
+          <button type="button" onclick="loginUser()" class="w-full min-h-12 rounded-xl bg-emerald-600 text-white font-extrabold py-3">Login</button>
+          <button type="button" onclick="resetAccess()" class="w-full min-h-11 rounded-xl bg-slate-100 text-slate-700 font-bold py-2.5">Email a password reset link</button>
+          <p class="text-[11px] text-slate-500 text-center">Accounts are created by an administrator. Contact your admin if you need access.</p>
+        </div>
+        <div id="password-reset-form" class="hidden space-y-3">
+          <label class="block text-xs font-bold text-slate-700" for="new-password">New password</label>
+          <input id="new-password" type="password" minlength="12" autocomplete="new-password" placeholder="At least 12 characters" class="w-full rounded-xl border-2 border-slate-300 px-3 py-3 text-sm font-bold outline-none focus:border-brand-600" />
+          <label class="block text-xs font-bold text-slate-700" for="confirm-password">Confirm new password</label>
+          <input id="confirm-password" type="password" minlength="12" autocomplete="new-password" placeholder="Re-enter new password" class="w-full rounded-xl border-2 border-slate-300 px-3 py-3 text-sm font-bold outline-none focus:border-brand-600" />
+          <button type="button" onclick="updatePassword()" class="w-full min-h-12 rounded-xl bg-brand-600 text-white font-extrabold py-3">Update password</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Notification Banner (Replaces alert) -->
+  <div id="toast-container" class="fixed top-4 left-1/2 -translate-x-1/2 z-50 w-[92%] max-w-md pointer-events-none flex flex-col gap-2"></div>
+
+  <!-- Top Branding Header & Live KPI Bar -->
+  <header class="bg-slate-900 text-white sticky top-0 z-30 shadow-lg border-b border-slate-800">
+    <div class="max-w-4xl mx-auto px-4 pt-3 pb-2">
+      <div class="flex items-center justify-between gap-2">
+        <div class="flex items-center gap-2.5">
+          <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-brand-500 to-amber-500 flex items-center justify-center text-white font-extrabold text-xl shadow-md shrink-0">
+            BE
+          </div>
+          <div>
+            <h1 class="text-base sm:text-lg font-extrabold tracking-tight leading-tight text-white">
+              Bhavya Enterprises <span class="text-brand-400 font-bold text-xs sm:text-sm">— Nashik</span>
+            </h1>
+            <p class="text-[11px] sm:text-xs text-slate-300 font-medium leading-tight">
+              Paan Shop, Tea Stall &amp; <span class="text-emerald-400 font-semibold">B pure</span> Housekeeping Supply
+            </p>
+          </div>
+        </div>
+        <div class="flex items-center gap-1.5">
+          <div id="current-user-badge" class="hidden text-right mr-1">
+            <p id="current-user-name" class="text-[11px] font-extrabold text-white"></p>
+            <p id="current-user-role" class="text-[9px] text-slate-300"></p>
+          </div>
+          <button type="button" id="logout-btn" onclick="logoutUser()" class="hidden w-9 h-9 rounded-xl bg-slate-800 border border-slate-700 text-slate-200 hover:text-white" title="Logout">
+            <i class="fa-solid fa-right-from-bracket"></i>
+          </button>
+          <span id="backend-indicator" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-amber-500/20 text-amber-200 border border-amber-500/30">
+            <span class="w-2 h-2 rounded-full bg-amber-400"></span>
+            <span id="backend-indicator-text">Setup Required</span>
+          </span>
+        </div>
+      </div>
+
+      <!-- Quick Stats Bar -->
+      <div id="kpi-grid" class="grid grid-cols-3 gap-2 mt-3 pt-2.5 border-t border-slate-800">
+        <div class="bg-slate-800/90 rounded-xl px-2.5 py-1.5 border border-slate-700/80">
+          <p class="text-[10px] uppercase tracking-wider text-slate-400 font-bold">Orders Today</p>
+          <p id="stat-orders-today" class="text-base sm:text-lg font-extrabold text-white mt-0.5">0</p>
+        </div>
+        <div class="bg-slate-800/90 rounded-xl px-2.5 py-1.5 border border-slate-700/80">
+          <p class="text-[10px] uppercase tracking-wider text-amber-300 font-bold">Pending Deliv.</p>
+          <p id="stat-pending-deliveries" class="text-base sm:text-lg font-extrabold text-amber-400 mt-0.5">0</p>
+        </div>
+        <div class="bg-slate-800/90 rounded-xl px-2.5 py-1.5 border border-slate-700/80">
+          <p class="text-[10px] uppercase tracking-wider text-emerald-300 font-bold">Today's Sales</p>
+          <p id="stat-today-revenue" class="text-base sm:text-lg font-extrabold text-emerald-400 mt-0.5">₹0</p>
+        </div>
+        <div id="stat-active-wrap" class="hidden bg-slate-800/90 rounded-xl px-2.5 py-1.5 border border-slate-700/80">
+          <p class="text-[10px] uppercase tracking-wider text-sky-300 font-bold">Salesmen Logged In Today</p>
+          <p id="stat-active-salesmen" class="text-base sm:text-lg font-extrabold text-sky-400 mt-0.5">0</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- Primary Navigation Tabs -->
+    <nav class="bg-slate-950/90 border-t border-slate-800">
+      <div id="main-nav-grid" class="max-w-4xl mx-auto grid grid-cols-3">
+        <button onclick="switchMainTab('order')" id="tab-btn-order" class="py-3 px-2 text-xs sm:text-sm font-bold flex items-center justify-center gap-1.5 border-b-2 border-brand-500 text-brand-400 bg-slate-900/60 transition">
+          <i class="fa-solid fa-cart-plus"></i>
+          <span>New Order</span>
+          <span id="nav-cart-badge" class="hidden ml-0.5 px-1.5 py-0.2 text-[10px] rounded-full bg-brand-600 text-white font-extrabold">0</span>
+        </button>
+        <button onclick="switchMainTab('history')" id="tab-btn-history" class="py-3 px-2 text-xs sm:text-sm font-bold flex items-center justify-center gap-1.5 border-b-2 border-transparent text-slate-400 hover:text-white transition">
+          <i class="fa-solid fa-truck-fast"></i>
+          <span>Orders &amp; Dispatch</span>
+        </button>
+        <button onclick="switchMainTab('catalog')" id="tab-btn-catalog" class="py-3 px-2 text-xs sm:text-sm font-bold flex items-center justify-center gap-1.5 border-b-2 border-transparent text-slate-400 hover:text-white transition">
+          <i class="fa-solid fa-boxes-stacked"></i>
+          <span>Edit Catalog</span>
+        </button>
+        <button onclick="switchMainTab('team')" id="tab-btn-team" class="hidden py-3 px-2 text-xs sm:text-sm font-bold items-center justify-center gap-1.5 border-b-2 border-transparent text-slate-400 hover:text-white transition">
+          <i class="fa-solid fa-users"></i>
+          <span>Team &amp; Logins</span>
+        </button>
+      </div>
+    </nav>
+  </header>
+
+  <!-- MAIN CONTAINER -->
+  <main class="max-w-4xl mx-auto px-3 sm:px-4 pt-4">
+
+    <!-- =====================================================================
+         VIEW 1: NEW FIELD ORDER ENTRY & PRODUCT CATALOG
+         ===================================================================== -->
+    <section id="view-order" class="space-y-4">
+
+      <!-- Route & Shop Details Card -->
+      <div class="bg-white rounded-2xl shadow-sm border-2 border-slate-200 p-4">
+        <div class="flex items-center justify-between mb-3">
+          <h2 class="text-sm sm:text-base font-extrabold text-slate-900 flex items-center gap-2">
+            <span class="w-6 h-6 rounded-lg bg-brand-100 text-brand-700 flex items-center justify-center text-xs font-black">1</span>
+            Route &amp; Shop Details
+          </h2>
+          <button type="button" onclick="resetOrderForm(true)" class="text-xs font-bold text-slate-500 hover:text-rose-600 px-2 py-1 rounded-lg hover:bg-rose-50 transition">
+            <i class="fa-solid fa-rotate-left mr-1"></i>Clear Form
+          </button>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <!-- Salesman Name -->
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">Salesman Name *</label>
+            <div class="relative">
+              <input type="text" id="input-salesman" list="salesman-list" placeholder="e.g. Rajesh / Sagar / Owner"
+                class="w-full rounded-xl border-2 border-slate-300 bg-slate-50 focus:bg-white focus:border-brand-600 px-3 py-2.5 text-sm font-semibold text-slate-900 outline-none transition" />
+              <datalist id="salesman-list">
+                <option value="Bhavya (Owner)"></option>
+                <option value="Rajesh Patil"></option>
+                <option value="Sagar Shinde"></option>
+                <option value="Nilesh Jadhav"></option>
+              </datalist>
+            </div>
+          </div>
+
+          <!-- Nashik Route Selector -->
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">Nashik Route *</label>
+            <select id="input-route" class="w-full rounded-xl border-2 border-slate-300 bg-slate-50 focus:bg-white focus:border-brand-600 px-3 py-2.5 text-sm font-bold text-slate-900 outline-none transition">
+              <option value="CIDCO">CIDCO (Uttam Nagar / Trimurti Chowk)</option>
+              <option value="Satpur">Satpur (MIDC / Ashok Nagar)</option>
+              <option value="Gangapur Road">Gangapur Road</option>
+              <option value="College Road">College Road</option>
+              <option value="Panchavati">Panchavati (Nimani / Makhmalabad)</option>
+              <option value="Nashik Road">Nashik Road (Bitco / Jail Road)</option>
+            </select>
+          </div>
+
+          <!-- Shop / Customer Name -->
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">Shop / Customer Name *</label>
+            <input type="text" id="input-shop-name" list="customer-suggestions" maxlength="160" autocomplete="organization" onchange="selectCustomerRecord()" placeholder="e.g. Sai Krupa Paan Mandir"
+              class="w-full rounded-xl border-2 border-slate-300 bg-slate-50 focus:bg-white focus:border-brand-600 px-3 py-2.5 text-sm font-semibold text-slate-900 outline-none transition" />
+            <datalist id="customer-suggestions"></datalist>
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">Delivery Address</label>
+            <input type="text" id="input-address" maxlength="300" autocomplete="street-address" placeholder="Street, landmark, Nashik"
+              class="w-full rounded-xl border-2 border-slate-300 bg-slate-50 focus:bg-white focus:border-brand-600 px-3 py-2.5 text-sm font-semibold text-slate-900 outline-none transition" />
+          </div>
+
+          <!-- Shop Type -->
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">Shop Category *</label>
+            <select id="input-shop-type" class="w-full rounded-xl border-2 border-slate-300 bg-slate-50 focus:bg-white focus:border-brand-600 px-3 py-2.5 text-sm font-semibold text-slate-900 outline-none transition">
+              <option value="Paan Shop">Paan Shop / Tapri</option>
+              <option value="Cigarette Kiosk">Cigarette &amp; General Kiosk</option>
+              <option value="Amruttulya / Tea Stall">Amruttulya / Tea Stall</option>
+              <option value="Institutional / Housekeeping">Institutional / Office / Hotel</option>
+            </select>
+          </div>
+
+          <!-- WhatsApp Mobile Number -->
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">WhatsApp Mobile (10-Digit) *</label>
+            <div class="flex rounded-xl border-2 border-slate-300 bg-slate-50 focus-within:bg-white focus-within:border-brand-600 overflow-hidden">
+              <span class="px-3 py-2.5 bg-slate-200 text-slate-700 text-sm font-extrabold border-r border-slate-300">+91</span>
+              <input type="tel" id="input-mobile" maxlength="10" inputmode="numeric" placeholder="98230XXXXX"
+                class="w-full bg-transparent px-3 py-2.5 text-sm font-bold text-slate-900 outline-none" />
+            </div>
+          </div>
+
+          <!-- Payment Mode -->
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">Payment Mode</label>
+            <select id="input-payment-mode" class="w-full rounded-xl border-2 border-slate-300 bg-slate-50 focus:bg-white focus:border-brand-600 px-3 py-2.5 text-sm font-bold text-slate-900 outline-none transition">
+              <option value="Cash on Delivery">Cash on Delivery (COD)</option>
+              <option value="UPI / QR on Delivery">UPI / PhonePe / GPay</option>
+              <option value="Credit / Udhaar">Credit / Udhaar (7 Days)</option>
+            </select>
+          </div>
+        </div>
+      </div>
+
+      <!-- Product Catalog Selection Card -->
+      <div class="bg-white rounded-2xl shadow-sm border-2 border-slate-200 p-4">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+          <h2 class="text-sm sm:text-base font-extrabold text-slate-900 flex items-center gap-2">
+            <span class="w-6 h-6 rounded-lg bg-brand-100 text-brand-700 flex items-center justify-center text-xs font-black">2</span>
+            Select Wholesale Items
+          </h2>
+          <button type="button" onclick="switchMainTab('catalog')" class="text-xs font-bold text-brand-700 bg-brand-50 border border-brand-200 px-2.5 py-1.5 rounded-xl hover:bg-brand-100 transition">
+            <i class="fa-solid fa-pen-to-square mr-1"></i>Edit Rates / Add SKU
+          </button>
+        </div>
+
+        <!-- Search Input -->
+        <div class="relative mb-3">
+          <i class="fa-solid fa-magnifying-glass absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400"></i>
+          <input type="text" id="catalog-search" oninput="renderOrderCatalog()" placeholder="Search Pass Pass, Pulse, Cups, B pure Floor Cleaner..."
+            class="w-full rounded-xl border-2 border-slate-300 bg-slate-50 focus:bg-white focus:border-brand-600 pl-10 pr-9 py-2.5 text-sm font-semibold text-slate-900 outline-none transition" />
+          <button type="button" id="clear-search-btn" onclick="clearCatalogSearch()" class="hidden absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 p-1">
+            <i class="fa-solid fa-circle-xmark"></i>
+          </button>
+        </div>
+
+        <!-- Category Filter Pills -->
+        <div id="category-pills" class="flex items-center gap-2 overflow-x-auto no-scrollbar pb-2 mb-3">
+          <!-- Dynamically injected -->
+        </div>
+
+        <!-- Product Grid -->
+        <div id="order-product-grid" class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <!-- Dynamically injected -->
+        </div>
+      </div>
+
+      <!-- Live Order Cart & Instant WhatsApp Bill Generator -->
+      <div id="cart-section" class="bg-white rounded-2xl shadow-md border-2 border-slate-900 p-4">
+        <div class="flex items-center justify-between border-b border-slate-200 pb-3 mb-3">
+          <h2 class="text-base font-extrabold text-slate-900 flex items-center gap-2">
+            <span class="w-6 h-6 rounded-lg bg-slate-900 text-white flex items-center justify-center text-xs font-black">3</span>
+            Live Order Summary
+          </h2>
+          <span id="cart-item-count" class="text-xs font-extrabold px-2.5 py-1 rounded-full bg-slate-100 text-slate-800 border border-slate-300">
+            0 Items
+          </span>
+        </div>
+
+        <!-- Cart Items List -->
+        <div id="cart-items-container" class="space-y-2 mb-4">
+          <div class="text-center py-6 bg-slate-50 rounded-xl border border-dashed border-slate-300">
+            <i class="fa-solid fa-basket-shopping text-2xl text-slate-400 mb-1"></i>
+            <p class="text-sm font-semibold text-slate-500">No items added yet. Tap <strong>+</strong> on products above.</p>
+          </div>
+        </div>
+
+        <!-- Billing Totals & Discount -->
+        <div class="bg-slate-50 rounded-xl p-3.5 border border-slate-200 space-y-2.5 mb-4">
+          <div class="flex justify-between items-center text-sm font-semibold text-slate-700">
+            <span>Subtotal</span>
+            <span id="cart-subtotal" class="font-bold text-slate-900">₹0.00</span>
+          </div>
+
+          <div class="flex flex-wrap justify-between items-center gap-2 text-sm">
+            <label class="font-semibold text-slate-700">Discount (Optional)</label>
+            <div class="flex items-center gap-1.5">
+              <select id="discount-type" onchange="recalculateCartTotals()" class="rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs font-bold text-slate-800">
+                <option value="flat">₹ Flat</option>
+                <option value="percent">% Off</option>
+              </select>
+              <input type="number" id="discount-value" min="0" value="0" oninput="recalculateCartTotals()"
+                class="w-20 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-right text-sm font-bold text-slate-900" />
+            </div>
+          </div>
+
+          <div class="flex justify-between items-center text-xs font-semibold text-emerald-700" id="discount-row" style="display:none;">
+            <span>Discount Applied</span>
+            <span id="cart-discount-amount">- ₹0.00</span>
+          </div>
+          <div class="border-t border-slate-300 pt-2.5 flex justify-between items-center">
+            <span class="text-base font-extrabold text-slate-900">Grand Total</span>
+            <span id="cart-grand-total" class="text-xl font-black text-brand-700">₹0.00</span>
+          </div>
+        </div>
+
+        <!-- Optional Delivery Notes -->
+        <div class="mb-4">
+          <input type="text" id="input-notes" maxlength="1000" placeholder="Optional delivery note (e.g., Deliver before 11 AM, Landmark...)"
+            class="w-full rounded-xl border border-slate-300 bg-slate-50 focus:bg-white focus:border-brand-600 px-3 py-2 text-xs sm:text-sm font-medium text-slate-800 outline-none" />
+        </div>
+
+        <!-- Action Buttons -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <button type="button" id="save-order-whatsapp" onclick="saveAndSendWhatsApp()" class="w-full py-3.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-sm sm:text-base shadow-md flex items-center justify-center gap-2 transition">
+            <i class="fa-brands fa-whatsapp text-xl"></i>
+            <span>Save &amp; Send WhatsApp Bill</span>
+          </button>
+
+          <div class="grid grid-cols-3 gap-2">
+            <button type="button" id="save-order-only" onclick="saveOrderOnly()" class="w-full py-3.5 px-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs sm:text-sm shadow flex items-center justify-center gap-1.5 transition">
+              <i class="fa-solid fa-floppy-disk"></i>
+              <span>Save Invoice</span>
+            </button>
+            <button type="button" onclick="previewCurrentOrder()" class="w-full py-3.5 px-3 rounded-xl bg-brand-100 hover:bg-brand-200 text-brand-800 font-bold text-xs sm:text-sm flex items-center justify-center gap-1.5 transition">
+              <i class="fa-solid fa-file-invoice"></i><span>Preview / Print</span>
+            </button>
+            <button type="button" onclick="copyOrderText()" class="w-full py-3.5 px-3 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-900 font-bold text-xs sm:text-sm flex items-center justify-center gap-1.5 transition">
+              <i class="fa-regular fa-copy"></i>
+              <span>Copy Text</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+
+    <!-- =====================================================================
+         VIEW 2: ORDER HISTORY, DELIVERY DISPATCH & CSV EXPORT DASHBOARD
+         ===================================================================== -->
+    <section id="view-history" class="hidden space-y-4">
+
+      <!-- Export & Filter Controls Card -->
+      <div class="bg-white rounded-2xl shadow-sm border-2 border-slate-200 p-4">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+          <div>
+            <h2 class="text-base font-extrabold text-slate-900">Orders &amp; Dispatch Ledger</h2>
+            <p class="text-xs text-slate-500 font-medium">Track deliveries, payment status &amp; export for Marg ERP / Sheets</p>
+          </div>
+          <button type="button" onclick="exportOrdersCSV()" class="px-3.5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs sm:text-sm shadow flex items-center gap-2 transition">
+            <i class="fa-solid fa-file-csv text-base"></i>
+            <span>Export CSV (Marg / Sheets)</span>
+          </button>
+        </div>
+
+        <!-- Filters -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2.5 pt-2 border-t border-slate-100">
+          <div>
+            <label class="block text-[11px] font-bold text-slate-500 uppercase mb-1">Find Customer / Order</label>
+            <input id="filter-customer" type="search" oninput="renderOrderHistory()" placeholder="Name, mobile, order no."
+              class="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-xs sm:text-sm font-bold text-slate-800" />
+          </div>
+          <div>
+            <label class="block text-[11px] font-bold text-slate-500 uppercase mb-1">Order Date</label>
+            <input id="filter-date" type="date" onchange="renderOrderHistory()"
+              class="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-xs sm:text-sm font-bold text-slate-800" />
+          </div>
+          <div>
+            <label class="block text-[11px] font-bold text-slate-500 uppercase mb-1">Filter by Route</label>
+            <select id="filter-route" onchange="renderOrderHistory()" class="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-xs sm:text-sm font-bold text-slate-800">
+              <option value="ALL">All Nashik Routes</option>
+              <option value="CIDCO">CIDCO</option>
+              <option value="Satpur">Satpur</option>
+              <option value="Gangapur Road">Gangapur Road</option>
+              <option value="College Road">College Road</option>
+              <option value="Panchavati">Panchavati</option>
+              <option value="Nashik Road">Nashik Road</option>
+            </select>
+          </div>
+
+          <div>
+            <label class="block text-[11px] font-bold text-slate-500 uppercase mb-1">Order Status</label>
+            <select id="filter-order-status" onchange="renderOrderHistory()" class="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-xs sm:text-sm font-bold text-slate-800">
+              <option value="ALL">All order statuses</option>
+              <option value="draft">Draft</option>
+              <option value="submitted">Submitted</option>
+              <option value="confirmed">Confirmed</option>
+              <option value="packed">Packed</option>
+              <option value="dispatched">Dispatched</option>
+              <option value="delivered">Delivered</option>
+              <option value="cancelled">Cancelled</option>
+            </select>
+          </div>
+
+          <div>
+            <label class="block text-[11px] font-bold text-slate-500 uppercase mb-1">Payment Status</label>
+            <select id="filter-payment-status" onchange="renderOrderHistory()" class="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-xs sm:text-sm font-bold text-slate-800">
+              <option value="ALL">All payment statuses</option>
+              <option value="unpaid">Unpaid</option>
+              <option value="partial">Partial</option>
+              <option value="paid">Paid</option>
+            </select>
+          </div>
+
+          <div>
+            <label class="block text-[11px] font-bold text-slate-500 uppercase mb-1">Filter by Salesman</label>
+            <select id="filter-salesman" onchange="renderOrderHistory()" class="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-xs sm:text-sm font-bold text-slate-800">
+              <option value="ALL">All Salesmen</option>
+            </select>
+          </div>
+        </div>
+      </div>
+
+      <!-- Orders List Container -->
+      <div id="orders-history-list" class="space-y-3">
+        <!-- Dynamically injected -->
+      </div>
+    </section>
+
+
+    <!-- =====================================================================
+         VIEW 3: EDITABLE PRODUCT CATALOG MANAGER
+         ===================================================================== -->
+    <section id="view-catalog" class="hidden space-y-4">
+
+      <!-- Add / Edit SKU Form -->
+      <div class="bg-white rounded-2xl shadow-sm border-2 border-slate-200 p-4">
+        <div class="flex items-center justify-between mb-3">
+          <h2 id="catalog-form-title" class="text-base font-extrabold text-slate-900">
+            <i class="fa-solid fa-plus-circle text-brand-600 mr-1.5"></i>Add New Wholesale SKU
+          </h2>
+          <span class="text-xs text-slate-500">Changes are shared with the team</span>
+        </div>
+
+        <input type="hidden" id="edit-sku-id" value="" />
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">SKU / Product Code *</label>
+            <input type="text" id="sku-code" maxlength="64" placeholder="e.g. BP-FC-5L"
+              class="w-full rounded-xl border-2 border-slate-300 bg-slate-50 focus:bg-white focus:border-brand-600 px-3 py-2 text-sm font-semibold text-slate-900 outline-none" />
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">Item / Product Name *</label>
+            <input type="text" id="sku-name" maxlength="160" placeholder="e.g. B pure Floor Cleaner (Rose)"
+              class="w-full rounded-xl border-2 border-slate-300 bg-slate-50 focus:bg-white focus:border-brand-600 px-3 py-2 text-sm font-semibold text-slate-900 outline-none" />
+          </div>
+
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">Category *</label>
+            <select id="sku-category" class="w-full rounded-xl border-2 border-slate-300 bg-slate-50 focus:bg-white focus:border-brand-600 px-3 py-2 text-sm font-semibold text-slate-900 outline-none">
+              <option value="Confectionery & Mouth Fresheners">Confectionery &amp; Mouth Fresheners</option>
+              <option value="Tea & Beverage Supplies">Tea &amp; Beverage Supplies</option>
+              <option value="Cigarettes, Lighters & Matchboxes">Cigarettes, Lighters &amp; Matchboxes</option>
+              <option value="B pure Cleaning & Housekeeping">B pure Cleaning &amp; Housekeeping</option>
+            </select>
+          </div>
+
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">Wholesale Unit *</label>
+            <input type="text" id="sku-unit" maxlength="80" list="unit-suggestions" placeholder="e.g. Box / Jar / Packet / 5L Can"
+              class="w-full rounded-xl border-2 border-slate-300 bg-slate-50 focus:bg-white focus:border-brand-600 px-3 py-2 text-sm font-semibold text-slate-900 outline-none" />
+            <datalist id="unit-suggestions">
+              <option value="Box"></option>
+              <option value="Jar"></option>
+              <option value="Packet"></option>
+              <option value="5L Can"></option>
+              <option value="1Kg Bag"></option>
+              <option value="Bundle"></option>
+              <option value="Outer / Carton"></option>
+            </datalist>
+          </div>
+
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">Wholesale Rate (₹) *</label>
+            <input type="number" id="sku-price" min="0" step="0.5" placeholder="e.g. 240"
+              class="w-full rounded-xl border-2 border-slate-300 bg-slate-50 focus:bg-white focus:border-brand-600 px-3 py-2 text-sm font-bold text-slate-900 outline-none" />
+          </div>
+          <div class="sm:col-span-2">
+            <label class="block text-xs font-bold text-slate-700 mb-1">Description (optional)</label>
+            <input type="text" id="sku-description" maxlength="500" placeholder="Product details"
+              class="w-full rounded-xl border-2 border-slate-300 bg-slate-50 focus:bg-white focus:border-brand-600 px-3 py-2 text-sm font-semibold text-slate-900 outline-none" />
+          </div>
+        </div>
+
+        <div class="flex items-center gap-2 mt-4">
+          <button type="button" onclick="saveSkuItem()" class="px-5 py-2.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white font-extrabold text-sm shadow transition">
+            <i class="fa-solid fa-check mr-1.5"></i><span id="save-sku-btn-text">Save Product to Catalog</span>
+          </button>
+          <button type="button" id="cancel-edit-sku-btn" onclick="cancelEditSku()" class="hidden px-4 py-2.5 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-800 font-bold text-sm transition">
+            Cancel
+          </button>
+        </div>
+      </div>
+
+      <!-- Existing Catalog List -->
+      <div class="bg-white rounded-2xl shadow-sm border-2 border-slate-200 p-4">
+        <div class="flex items-center justify-between mb-3">
+          <h3 class="text-sm sm:text-base font-extrabold text-slate-900">Manage Catalog SKUs (<span id="total-sku-count">0</span>)</h3>
+          <input type="text" id="manage-catalog-search" oninput="renderCatalogManagerList()" placeholder="Filter SKUs..."
+            class="w-44 sm:w-64 rounded-xl border border-slate-300 bg-slate-50 px-3 py-1.5 text-xs sm:text-sm font-semibold outline-none focus:border-brand-600" />
+        </div>
+
+        <div id="catalog-manager-list" class="divide-y divide-slate-200">
+          <!-- Dynamically injected -->
+        </div>
+      </div>
+    </section>
+
+    <!-- Admin Team & Login Activity -->
+    <section id="view-team" class="hidden space-y-4">
+      <div class="bg-white rounded-2xl shadow-sm border-2 border-slate-200 p-4">
+        <h2 class="text-base font-extrabold text-slate-900 mb-1">Invite a Salesperson</h2>
+        <p class="text-xs text-slate-500 mb-3">An invitation link will be sent by email. Passwords are never handled by this app.</p>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <input id="invite-name" type="text" maxlength="120" autocomplete="name" placeholder="Full name" class="w-full rounded-xl border-2 border-slate-300 px-3 py-3 text-sm font-semibold" />
+          <input id="invite-email" type="email" autocomplete="email" placeholder="Work email" class="w-full rounded-xl border-2 border-slate-300 px-3 py-3 text-sm font-semibold" />
+          <input id="invite-mobile" type="tel" inputmode="numeric" maxlength="10" placeholder="10-digit mobile" class="w-full rounded-xl border-2 border-slate-300 px-3 py-3 text-sm font-semibold" />
+          <select id="invite-route" class="w-full rounded-xl border-2 border-slate-300 px-3 py-3 text-sm font-semibold">
+            <option value="CIDCO">CIDCO</option><option value="Satpur">Satpur</option><option value="Gangapur Road">Gangapur Road</option><option value="College Road">College Road</option><option value="Panchavati">Panchavati</option><option value="Nashik Road">Nashik Road</option>
+          </select>
+        </div>
+        <button type="button" onclick="inviteSalesperson()" class="mt-3 min-h-11 px-5 py-2.5 rounded-xl bg-brand-600 text-white font-extrabold text-sm">Send invitation</button>
+      </div>
+      <div class="bg-white rounded-2xl shadow-sm border-2 border-slate-200 p-4">
+        <h2 class="text-base font-extrabold text-slate-900 mb-1">Team &amp; Login Activity</h2>
+        <p class="text-xs text-slate-500 mb-4">Live salesman roster, assigned routes and today's performance.</p>
+        <div id="team-roster" class="space-y-3"></div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- Printable Invoice Modal -->
+  <div id="invoice-modal" class="hidden fixed inset-0 z-[80] bg-slate-950/80 p-2 sm:p-6 overflow-y-auto">
+    <div id="invoice-print-area" class="mx-auto max-w-3xl bg-white rounded-lg shadow-2xl">
+      <div id="invoice-modal-content"></div>
+      <div id="invoice-modal-actions" class="grid grid-cols-2 sm:grid-cols-4 gap-2 border-t p-3 bg-slate-50">
+        <button type="button" onclick="printOrShareInvoice()" class="py-3 rounded-xl bg-slate-900 text-white text-xs sm:text-sm font-extrabold"><i class="fa-solid fa-print mr-1"></i>Print / Share</button>
+        <button type="button" onclick="downloadCurrentInvoice()" class="py-3 rounded-xl bg-brand-600 text-white text-xs sm:text-sm font-extrabold"><i class="fa-solid fa-download mr-1"></i>Download HTML</button>
+        <button type="button" onclick="downloadInvoicePdf()" class="py-3 rounded-xl bg-indigo-600 text-white text-xs sm:text-sm font-extrabold"><i class="fa-solid fa-file-pdf mr-1"></i>PDF</button>
+        <button type="button" id="invoice-modal-close" onclick="closeInvoiceModal()" class="py-3 rounded-xl bg-slate-200 text-slate-800 text-xs sm:text-sm font-bold">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Floating Bottom Cart Quick-Jump Bar (Mobile Friendly) -->
+  <div id="floating-cart-bar" class="hidden fixed bottom-3 left-1/2 -translate-x-1/2 z-40 w-[94%] max-w-4xl bg-slate-900 text-white rounded-2xl shadow-2xl border border-slate-700 px-4 py-3 flex items-center justify-between">
+    <div onclick="scrollToCart()" class="cursor-pointer">
+      <p class="text-[11px] font-bold text-slate-400 uppercase tracking-wider">
+        <span id="float-items-count">0 Items</span> • <span id="float-route-name" class="text-brand-400">CIDCO</span>
+      </p>
+      <p id="float-grand-total" class="text-lg font-black text-white">₹0.00</p>
+    </div>
+    <button type="button" onclick="scrollToCart()" class="px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-extrabold text-xs sm:text-sm flex items-center gap-1.5 shadow">
+      <span>Review &amp; Bill</span>
+      <i class="fa-solid fa-arrow-down"></i>
+    </button>
+  </div>
+
+  <!-- Hidden textarea for reliable clipboard fallback -->
+  <textarea id="clipboard-helper" class="fixed -left-[9999px] top-0 opacity-0" aria-hidden="true"></textarea>
+
+  <script>
+    /**
+     * =========================================================================
+     * BHAVYA ENTERPRISES (NASHIK) — FIELD ORDER APP ENGINE
+     * Supabase-backed order, catalog, invoice, and CSV workflows.
+     * =========================================================================
+     */
+
+    // Supabase auth owns credentials and sessions; application data is always fetched from PostgreSQL.
+    const supabase = () => window.supabaseClient;
+    let catalog = [];
+    let orders = [];
+    let cart = {};
+    let activeCategory = 'ALL';
+    let users = [];
+    let customers = [];
+    let orderEvents = [];
+    let currentUser = null;
+    let activityLogs = [];
+    let currentInvoiceOrderId = null;
+    let currentInvoiceData = null;
+    let appStarted = false;
+    let authEventsBound = false;
+    let pendingRequestId = null;
+    let pendingAuthLinkType = new URLSearchParams(window.location.hash.slice(1)).get('type');
+
+    window.addEventListener('DOMContentLoaded', () => {
+      if (supabase()) initializeAuth();
+    });
+    window.addEventListener('bhavya-backend-ready', initializeAuth);
+    window.addEventListener('bhavya-backend-error', event => {
+      document.getElementById('backend-state').textContent = event.detail;
+      document.getElementById('backend-indicator-text').textContent = 'Setup Required';
+      document.getElementById('backend-indicator').className = 'inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-rose-500/20 text-rose-200 border border-rose-500/30';
+      document.getElementById('auth-gate').classList.remove('hidden');
+      showToast(event.detail, 'error');
+    });
+    window.addEventListener('bhavya-backend-ready', () => {
+      document.getElementById('backend-indicator-text').textContent = 'Cloud Backend';
+      document.getElementById('backend-indicator').className = 'inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30';
+      document.getElementById('backend-state').textContent = 'Secure backend configured. Sign in with your invited account.';
+      document.getElementById('backend-state').className = 'mb-3 rounded-lg bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800';
+    });
+    window.addEventListener('bhavya-network-status', event => {
+      document.getElementById('offline-banner').classList.toggle('hidden', event.detail.connected);
+    });
+    window.addEventListener('bhavya-mobile-error', event => showToast(event.detail, 'error'));
+    window.addEventListener('bhavya-auth-url', event => {
+      handleCapacitorAuthUrl(event.detail).catch(error => {
+        console.error('Authentication link handling failed:', error);
+        showToast('Could not process the authentication link. Request a new link.', 'error');
+      });
+    });
+
+    async function handleCapacitorAuthUrl(rawUrl) {
+      let authUrl;
+      try {
+        authUrl = new URL(rawUrl);
+      } catch {
+        showToast('The authentication link is invalid. Request a new link.', 'error');
+        return;
+      }
+      if (!window.mobileRuntime || authUrl.protocol !== `${window.mobileRuntime.appId}:`) return;
+
+      const fragment = new URLSearchParams(authUrl.hash.replace(/^#/, ''));
+      const query = new URLSearchParams(authUrl.search);
+      const getParam = name => fragment.get(name) || query.get(name);
+      const authError = getParam('error_description') || getParam('error_code') || getParam('error');
+      if (authError) {
+        showToast(`Authentication link failed: ${authError}`, 'error');
+        return;
+      }
+
+      const accessToken = getParam('access_token');
+      const refreshToken = getParam('refresh_token');
+      if (!accessToken || !refreshToken) {
+        showToast('This authentication link is incomplete or expired. Request a new link.', 'error');
+        return;
+      }
+
+      pendingAuthLinkType = getParam('type');
+      const { data, error } = await supabase().auth.setSession({
+        access_token: accessToken,
+        refresh_token: refreshToken
+      });
+      if (error || !data.session) {
+        showToast(`Could not restore the authentication link: ${error?.message || 'No session returned.'}`, 'error');
+        return;
+      }
+
+      if (['invite', 'recovery'].includes(pendingAuthLinkType)) {
+        showPasswordRecovery();
+        return;
+      }
+
+      try {
+        await loadCurrentProfile(data.session.user.id);
+        await enterApp();
+      } catch (profileError) {
+        await supabase().auth.signOut();
+        showToast(profileError.message || 'Account access could not be verified.', 'error');
+      }
+    }
+
+    async function initializeAuth() {
+      if (appStarted || !supabase()) return;
+      appStarted = true;
+      if (!authEventsBound) {
+        supabase().auth.onAuthStateChange(event => {
+          if (event === 'PASSWORD_RECOVERY' || (event === 'SIGNED_IN' && pendingAuthLinkType === 'invite')) {
+            showPasswordRecovery();
+          }
+        });
+        authEventsBound = true;
+      }
+      const { data, error } = await supabase().auth.getSession();
+      if (error) {
+        appStarted = false;
+        showToast(`Could not restore sign-in: ${error.message}`, 'error');
+        return;
+      }
+      if (!data.session) {
+        document.getElementById('auth-gate').classList.remove('hidden');
+        return;
+      }
+      if (['recovery', 'invite'].includes(pendingAuthLinkType)) {
+        showPasswordRecovery();
+        return;
+      }
+      try {
+        await loadCurrentProfile(data.session.user.id);
+        await enterApp();
+      } catch (error) {
+        await supabase().auth.signOut();
+        document.getElementById('auth-gate').classList.remove('hidden');
+        showToast(error.message || 'Account access could not be verified.', 'error');
+      }
+    }
+
+    async function loadCurrentProfile(userId) {
+      const { data, error } = await supabase().from('profiles').select('*').eq('id', userId).single();
+      if (error) throw error;
+      if (!data.is_active) throw new Error('This account has been disabled. Contact your administrator.');
+      currentUser = {
+        id: data.id,
+        name: data.full_name,
+        email: data.email,
+        mobile: data.phone || '',
+        role: data.role === 'admin' ? 'Admin' : 'Salesman',
+        route: data.route,
+        isActive: data.is_active
+      };
+    }
+
+    async function loadPersistedData() {
+      await loadCurrentProfile(currentUser.id);
+      const [
+        { data: products, error: productsError },
+        { data: rows, error: ordersError },
+        { data: customerRows, error: customersError },
+        { data: eventRows, error: eventsError }
+      ] = await Promise.all([
+        supabase().from('products').select('*').order('name'),
+        supabase().from('orders').select('*,order_items(*)').order('created_at', { ascending: false }),
+        supabase().from('customers').select('*').order('name').limit(500),
+        supabase().from('order_events').select('*').order('created_at', { ascending: false }).limit(1000)
+      ]);
+      if (productsError) throw productsError;
+      if (ordersError) throw ordersError;
+      if (customersError) throw customersError;
+      if (eventsError) throw eventsError;
+      customers = customerRows;
+      orderEvents = eventRows;
+      document.getElementById('customer-suggestions').innerHTML = [...new Set(customers.map(customer => customer.name))]
+        .map(name => `<option value="${escapeHTML(name)}"></option>`).join('');
+      catalog = products.map(product => ({
+        id: product.id,
+        sku: product.sku,
+        name: product.name,
+        category: product.category,
+        unit: product.unit,
+        price: Number(product.price),
+        taxRate: Number(product.tax_rate),
+        description: product.description,
+        imageUrl: product.image_url,
+        isActive: product.is_active
+      }));
+      if (currentUser.role === 'Admin') {
+        const [{ data: profiles, error: profilesError }, { data: activity, error: activityError }] = await Promise.all([
+          supabase().from('profiles').select('*').order('full_name'),
+          supabase().from('login_activity').select('*').order('created_at', { ascending: false }).limit(500)
+        ]);
+        if (profilesError) throw profilesError;
+        if (activityError) throw activityError;
+        users = profiles.map(profile => ({
+          id: profile.id,
+          name: profile.full_name,
+          email: profile.email,
+          mobile: profile.phone || '',
+          role: profile.role === 'admin' ? 'Admin' : 'Salesman',
+          route: profile.route,
+          isActive: profile.is_active
+        }));
+        activityLogs = activity.map(event => ({
+          userId: event.user_id,
+          eventType: event.event_type,
+          loginAt: event.created_at
+        }));
+      }
+      orders = rows.map(order => mapOrder(order));
+      document.getElementById('backend-indicator-text').textContent = 'Cloud Synced';
+    }
+
+    function mapOrder(order) {
+      const owner = users.find(user => user.id === order.created_by) ||
+        (currentUser?.id === order.created_by ? currentUser : null);
+      const date = new Date(order.created_at);
+      return {
+        id: order.id,
+        orderId: order.order_number,
+        invoiceNo: order.invoice_number,
+        timestamp: order.created_at,
+        dateStr: getTodayDateString(date),
+        timeStr: date.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }),
+        salesman: owner?.name || 'Team member',
+        salesmanId: order.created_by,
+        route: order.route,
+        shopName: order.customer_name,
+        shopType: 'Wholesale Customer',
+        mobile: order.customer_phone,
+        address: order.delivery_address,
+        paymentMode: order.payment_method,
+        notes: order.notes,
+        items: (order.order_items || []).map(item => ({
+          id: item.product_id,
+          sku: item.sku,
+          name: item.product_name,
+          category: item.category,
+          unit: item.unit,
+          qty: item.quantity,
+          price: Number(item.unit_price),
+          lineTotal: Number(item.line_subtotal),
+          taxRate: Number(item.tax_rate),
+          taxAmount: Number(item.tax_amount)
+        })),
+        subtotal: Number(order.subtotal),
+        discountAmount: Number(order.discount_amount),
+        taxTotal: Number(order.tax_total),
+        grandTotal: Number(order.grand_total),
+        status: order.status,
+        deliveryStatus: order.status === 'delivered' ? 'Delivered' : order.status,
+        paymentStatus: order.payment_status[0].toUpperCase() + order.payment_status.slice(1)
+      };
+    }
+
+    function selectCustomerRecord() {
+      const name = document.getElementById('input-shop-name').value.trim().toLowerCase();
+      const customer = customers.find(record => record.name.toLowerCase() === name);
+      if (!customer) return;
+      document.getElementById('input-mobile').value = customer.phone;
+      document.getElementById('input-address').value = customer.address || '';
+    }
+
+    async function loginUser() {
+      if (!supabase()) {
+        showToast('Secure backend is not configured.', 'error');
+        return;
+      }
+      const email = document.getElementById('login-email').value.trim().toLowerCase();
+      const password = document.getElementById('login-password').value;
+      if (!email || !password) {
+        showToast('Enter your work email and password.', 'error');
+        return;
+      }
+      const { data, error } = await supabase().auth.signInWithPassword({ email, password });
+      if (error || !data.user) {
+        showToast(error?.message || 'Sign-in failed.', 'error');
+        return;
+      }
+      try {
+        await loadCurrentProfile(data.user.id);
+        const { error: activityError } = await supabase().rpc('record_login_activity', { p_event: 'login' });
+        if (activityError) throw activityError;
+        await enterApp();
+        showToast(`Welcome, ${currentUser.name}.`, 'success');
+      } catch (profileError) {
+        await supabase().auth.signOut();
+        currentUser = null;
+        showToast(profileError.message || 'Account access could not be verified.', 'error');
+      }
+    }
+
+    async function resetAccess() {
+      if (!supabase()) {
+        showToast('Secure backend is not configured.', 'error');
+        return;
+      }
+      const email = document.getElementById('login-email').value.trim().toLowerCase();
+      if (!email) {
+        showToast('Enter your work email first.', 'error');
+        return;
+      }
+      const { error } = await supabase().auth.resetPasswordForEmail(email, {
+        redirectTo: window.mobileRuntime.authRedirectUrl
+      });
+      if (error) showToast(`Could not send reset email: ${error.message}`, 'error');
+      else showToast('If that account exists, a password reset email has been sent.', 'success');
+    }
+
+    function showPasswordRecovery() {
+      document.getElementById('auth-gate').classList.remove('hidden');
+      document.getElementById('login-form').classList.add('hidden');
+      document.getElementById('password-reset-form').classList.remove('hidden');
+    }
+
+    async function updatePassword() {
+      const password = document.getElementById('new-password').value;
+      const confirmation = document.getElementById('confirm-password').value;
+      if (password.length < 12 || password !== confirmation) {
+        showToast(password.length < 12 ? 'Use a password with at least 12 characters.' : 'The passwords do not match.', 'error');
+        return;
+      }
+      const { data, error } = await supabase().auth.updateUser({ password });
+      if (error || !data.user) {
+        showToast(`Password was not updated: ${error?.message || 'No user session.'}`, 'error');
+        return;
+      }
+      try {
+        await loadCurrentProfile(data.user.id);
+        const { error: activityError } = await supabase().rpc('record_login_activity', { p_event: 'login' });
+        if (activityError) throw activityError;
+        window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}`);
+        pendingAuthLinkType = null;
+        document.getElementById('login-form').classList.remove('hidden');
+        document.getElementById('password-reset-form').classList.add('hidden');
+        await enterApp();
+        showToast('Password updated successfully.', 'success');
+      } catch (profileError) {
+        showToast(profileError.message || 'Password changed, but account access could not be verified.', 'error');
+      }
+    }
+
+    async function logoutUser() {
+      if (currentUser) {
+        const { error: activityError } = await supabase().rpc('record_login_activity', { p_event: 'logout' });
+        if (activityError) console.error('Could not record logout activity:', activityError.message);
+      }
+      const { error } = await supabase().auth.signOut();
+      if (error) {
+        showToast(`Could not sign out: ${error.message}`, 'error');
+        return;
+      }
+      currentUser = null;
+      catalog = [];
+      orders = [];
+      users = [];
+      customers = [];
+      orderEvents = [];
+      activityLogs = [];
+      document.getElementById('auth-gate').classList.remove('hidden');
+      document.getElementById('logout-btn').classList.add('hidden');
+      document.getElementById('current-user-badge').classList.add('hidden');
+      document.getElementById('login-password').value = '';
+    }
+
+    async function enterApp() {
+      await loadPersistedData();
+      document.getElementById('auth-gate').classList.add('hidden');
+      document.getElementById('logout-btn').classList.remove('hidden');
+      document.getElementById('current-user-badge').classList.remove('hidden');
+      document.getElementById('current-user-name').textContent = currentUser.name;
+      document.getElementById('current-user-role').textContent = currentUser.role;
+
+      const isAdmin = currentUser.role === 'Admin';
+      document.getElementById('tab-btn-catalog').classList.toggle('hidden', !isAdmin);
+      document.getElementById('tab-btn-team').classList.toggle('hidden', !isAdmin);
+      if (isAdmin) document.getElementById('tab-btn-team').classList.add('flex');
+      document.getElementById('stat-active-wrap').classList.toggle('hidden', !isAdmin);
+      document.getElementById('kpi-grid').className = isAdmin ? 'grid grid-cols-4 gap-2 mt-3 pt-2.5 border-t border-slate-800' : 'grid grid-cols-3 gap-2 mt-3 pt-2.5 border-t border-slate-800';
+      document.getElementById('main-nav-grid').className = isAdmin ? 'max-w-4xl mx-auto grid grid-cols-4' : 'max-w-4xl mx-auto grid grid-cols-2';
+
+      configureRoleAwareOrderForm();
+      renderCategoryPills();
+      renderOrderCatalog();
+      renderCart();
+      updateTopStats();
+      populateSalesmanFilter();
+      renderOrderHistory();
+      renderTeamRoster();
+    }
+
+    function configureRoleAwareOrderForm() {
+      const salesmanInput = document.getElementById('input-salesman');
+      const routeInput = document.getElementById('input-route');
+      if (!currentUser) return;
+      salesmanInput.value = currentUser.name;
+      salesmanInput.readOnly = true;
+      salesmanInput.classList.add('bg-slate-200');
+      if (currentUser.role === 'Salesman') {
+        routeInput.value = currentUser.route;
+        routeInput.disabled = true;
+        routeInput.classList.add('bg-slate-200');
+      } else {
+        routeInput.disabled = false;
+        routeInput.classList.remove('bg-slate-200');
+      }
+    }
+
+    /**
+     * Custom Non-Blocking Toast Notification
+     */
+    function showToast(message, type = 'success') {
+      const container = document.getElementById('toast-container');
+      const toast = document.createElement('div');
+      const colors = type === 'error'
+        ? 'bg-rose-600 text-white border-rose-800'
+        : type === 'info'
+          ? 'bg-slate-900 text-white border-slate-700'
+          : 'bg-emerald-600 text-white border-emerald-800';
+
+      const icon = type === 'error'
+        ? 'fa-circle-exclamation'
+        : type === 'info'
+          ? 'fa-circle-info'
+          : 'fa-circle-check';
+
+      toast.className = `${colors} border px-4 py-3 rounded-xl shadow-xl font-bold text-xs sm:text-sm flex items-center gap-2.5 transition-all duration-300 transform translate-y-0 opacity-100`;
+      toast.innerHTML = `<i class="fa-solid ${icon} text-base shrink-0"></i><span>${escapeHTML(message)}</span>`;
+      container.appendChild(toast);
+
+      setTimeout(() => {
+        toast.style.opacity = '0';
+        toast.style.transform = 'translateY(-10px)';
+        setTimeout(() => toast.remove(), 300);
+      }, 3200);
+    }
+
+    /**
+     * Main Tab Navigation Switcher
+     */
+    function switchMainTab(tabName) {
+      if ((tabName === 'catalog' || tabName === 'team') && (!currentUser || currentUser.role !== 'Admin')) return;
+      const tabs = ['order', 'history', 'catalog', 'team'];
+      tabs.forEach(t => {
+        const viewEl = document.getElementById(`view-${t}`);
+        const btnEl = document.getElementById(`tab-btn-${t}`);
+        if (t === tabName) {
+          viewEl.classList.remove('hidden');
+          btnEl.classList.add('border-brand-500', 'text-brand-400', 'bg-slate-900/60');
+          btnEl.classList.remove('border-transparent', 'text-slate-400');
+        } else {
+          viewEl.classList.add('hidden');
+          btnEl.classList.remove('border-brand-500', 'text-brand-400', 'bg-slate-900/60');
+          btnEl.classList.add('border-transparent', 'text-slate-400');
+        }
+      });
+
+      if (tabName === 'order') {
+        renderOrderCatalog();
+        updateFloatingCartBar();
+      } else {
+        document.getElementById('floating-cart-bar').classList.add('hidden');
+      }
+
+      if (tabName === 'history') {
+        populateSalesmanFilter();
+        renderOrderHistory();
+      }
+
+      if (tabName === 'catalog') {
+        renderCatalogManagerList();
+      }
+      if (tabName === 'team') {
+        renderTeamRoster();
+      }
+    }
+
+    /**
+     * Update Top Header KPI Stats (Today's Orders, Pending Deliveries, Today's Revenue)
+     */
+    function updateTopStats() {
+      const todayStr = getTodayDateString();
+      let todayOrdersCount = 0;
+      let pendingDeliveriesCount = 0;
+      let todayRevenue = 0;
+      const scopedOrders = currentUser && currentUser.role === 'Salesman'
+        ? orders.filter(ord => ord.salesmanId === currentUser.id || ord.salesman === currentUser.name)
+        : orders;
+
+      scopedOrders.forEach(ord => {
+        if (ord.dateStr === todayStr) {
+          todayOrdersCount++;
+          todayRevenue += Number(ord.grandTotal || 0);
+        }
+        if (['submitted', 'confirmed', 'packed', 'dispatched'].includes(ord.status)) {
+          pendingDeliveriesCount++;
+        }
+      });
+
+      document.getElementById('stat-orders-today').textContent = todayOrdersCount;
+      document.getElementById('stat-pending-deliveries').textContent = pendingDeliveriesCount;
+      document.getElementById('stat-today-revenue').textContent = `₹${todayRevenue.toLocaleString('en-IN')}`;
+      if (currentUser && currentUser.role === 'Admin') {
+        const loggedInToday = new Set(activityLogs
+          .filter(event => event.eventType === 'login' && getTodayDateString(new Date(event.loginAt)) === todayStr)
+          .map(event => event.userId));
+        document.getElementById('stat-active-salesmen').textContent = loggedInToday.size;
+      }
+    }
+
+    /**
+     * Render Category Filter Pills
+     */
+    function renderCategoryPills() {
+      const categories = [
+        { key: 'ALL', label: 'All Items' },
+        { key: 'Confectionery & Mouth Fresheners', label: 'Confectionery & Saunf' },
+        { key: 'Tea & Beverage Supplies', label: 'Tea & Cups' },
+        { key: 'Cigarettes, Lighters & Matchboxes', label: 'Lighters & Matchbox' },
+        { key: 'B pure Cleaning & Housekeeping', label: 'B pure Housekeeping' }
+      ];
+
+      const container = document.getElementById('category-pills');
+      container.innerHTML = categories.map(cat => {
+        const isActive = activeCategory === cat.key;
+        const activeClasses = isActive
+          ? 'bg-slate-900 text-white border-slate-900 shadow-sm'
+          : 'bg-slate-100 text-slate-700 border-slate-300 hover:bg-slate-200';
+        return `
+          <button type="button" onclick="selectCategory('${cat.key}')"
+            class="shrink-0 px-3.5 py-2 rounded-xl border text-xs font-extrabold transition ${activeClasses}">
+            ${cat.label}
+          </button>
+        `;
+      }).join('');
+    }
+
+    function selectCategory(catKey) {
+      activeCategory = catKey;
+      renderCategoryPills();
+      renderOrderCatalog();
+    }
+
+    function clearCatalogSearch() {
+      document.getElementById('catalog-search').value = '';
+      renderOrderCatalog();
+    }
+
+    /**
+     * Render Product Grid for Field Order Punching
+     */
+    function renderOrderCatalog() {
+      const query = document.getElementById('catalog-search').value.trim().toLowerCase();
+      const clearBtn = document.getElementById('clear-search-btn');
+      if (query.length > 0) clearBtn.classList.remove('hidden');
+      else clearBtn.classList.add('hidden');
+
+      const filtered = catalog.filter(item => {
+        if (item.isActive === false) return false;
+        const matchesCat = activeCategory === 'ALL' || item.category === activeCategory;
+        const matchesSearch = item.name.toLowerCase().includes(query) ||
+                              item.category.toLowerCase().includes(query) ||
+                              item.unit.toLowerCase().includes(query);
+        return matchesCat && matchesSearch;
+      });
+
+      const grid = document.getElementById('order-product-grid');
+
+      if (filtered.length === 0) {
+        grid.innerHTML = `
+          <div class="col-span-full text-center py-8 bg-slate-50 rounded-xl border border-dashed border-slate-300">
+            <p class="text-sm font-bold text-slate-600">No matching products found.</p>
+            <button type="button" onclick="clearCatalogSearch(); selectCategory('ALL');" class="mt-2 text-xs font-extrabold text-brand-600 underline">Show All Items</button>
+          </div>
+        `;
+        return;
+      }
+
+      grid.innerHTML = filtered.map(item => {
+        const qty = cart[item.id] || 0;
+        const isSelected = qty > 0;
+        const isBpure = item.category.includes('B pure');
+
+        return `
+          <div class="rounded-xl p-3 border-2 transition flex flex-col justify-between ${isSelected ? 'border-brand-600 bg-brand-50/40 shadow-sm' : 'border-slate-200 bg-white'}">
+            <div>
+              <div class="flex items-start justify-between gap-2">
+                <span class="inline-block text-[10px] font-extrabold uppercase tracking-wide px-2 py-0.5 rounded-md ${isBpure ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-600'}">
+                  ${escapeHTML(item.unit)}
+                </span>
+                <span class="text-base font-black text-slate-900">₹${item.price}</span>
+              </div>
+              <h3 class="text-sm font-extrabold text-slate-900 mt-1.5 leading-snug">${escapeHTML(item.name)}</h3>
+            </div>
+
+            <div class="mt-3 pt-2.5 border-t border-slate-100 flex items-center justify-between">
+              <span class="text-xs font-bold ${isSelected ? 'text-brand-700' : 'text-slate-400'}">
+                ${isSelected ? `Total: ₹${(qty * item.price).toLocaleString('en-IN')}` : 'Tap + to add'}
+              </span>
+
+              <!-- Fast +/- Quantity Stepper + Direct Input -->
+              <div class="flex items-center gap-1">
+                <button type="button" onclick="updateItemQty('${item.id}', -1)"
+                  class="w-9 h-9 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-900 font-black text-lg flex items-center justify-center">
+                  −
+                </button>
+                <input type="number" min="0" value="${qty}"
+                  onchange="setItemQtyDirect('${item.id}', this.value)"
+                  onfocus="this.select()"
+                  class="w-12 h-9 text-center rounded-xl border-2 ${isSelected ? 'border-brand-600 bg-white text-brand-700' : 'border-slate-300 bg-slate-50 text-slate-800'} font-extrabold text-sm outline-none" />
+                <button type="button" onclick="updateItemQty('${item.id}', 1)"
+                  class="w-9 h-9 rounded-xl bg-slate-900 hover:bg-brand-600 text-white font-black text-lg flex items-center justify-center">
+                  +
+                </button>
+              </div>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    /**
+     * Cart Quantity Mutators
+     */
+    function updateItemQty(skuId, delta) {
+      const current = cart[skuId] || 0;
+      const next = Math.max(0, current + delta);
+      if (next === 0) {
+        delete cart[skuId];
+      } else {
+        cart[skuId] = next;
+      }
+      renderOrderCatalog();
+      renderCart();
+    }
+
+    function setItemQtyDirect(skuId, rawValue) {
+      const parsed = Number(rawValue);
+      if (rawValue === '' || parsed === 0) {
+        delete cart[skuId];
+      } else if (!Number.isInteger(parsed) || parsed < 0 || parsed > 100000) {
+        showToast('Enter a whole quantity from 1 to 100,000.', 'error');
+      } else {
+        cart[skuId] = parsed;
+      }
+      renderOrderCatalog();
+      renderCart();
+    }
+
+    function removeCartItem(skuId) {
+      delete cart[skuId];
+      renderOrderCatalog();
+      renderCart();
+    }
+
+    /**
+     * Render Live Order Cart & Calculate Totals
+     */
+    function renderCart() {
+      const container = document.getElementById('cart-items-container');
+      const cartEntries = Object.entries(cart)
+        .map(([skuId, qty]) => {
+          const product = catalog.find(p => p.id === skuId);
+          return product ? { ...product, qty, lineTotal: product.price * qty } : null;
+        })
+        .filter(Boolean);
+
+      const totalUnits = cartEntries.reduce((acc, item) => acc + item.qty, 0);
+      document.getElementById('cart-item-count').textContent = `${cartEntries.length} SKUs (${totalUnits} Units)`;
+
+      // Update Nav Badge
+      const navBadge = document.getElementById('nav-cart-badge');
+      if (cartEntries.length > 0) {
+        navBadge.textContent = cartEntries.length;
+        navBadge.classList.remove('hidden');
+      } else {
+        navBadge.classList.add('hidden');
+      }
+
+      if (cartEntries.length === 0) {
+        container.innerHTML = `
+          <div class="text-center py-6 bg-slate-50 rounded-xl border border-dashed border-slate-300">
+            <i class="fa-solid fa-basket-shopping text-2xl text-slate-400 mb-1"></i>
+            <p class="text-sm font-semibold text-slate-500">No items added yet. Tap <strong>+</strong> on products above.</p>
+          </div>
+        `;
+      } else {
+        container.innerHTML = cartEntries.map(item => `
+          <div class="flex items-center justify-between gap-2 bg-slate-50 border border-slate-200 rounded-xl p-2.5">
+            <div class="min-w-0 flex-1">
+              <p class="text-xs sm:text-sm font-extrabold text-slate-900 truncate">${escapeHTML(item.name)}</p>
+              <p class="text-[11px] font-semibold text-slate-500">₹${item.price} × ${item.qty} ${escapeHTML(item.unit)}</p>
+            </div>
+            <div class="flex items-center gap-2 shrink-0">
+              <span class="text-sm font-black text-slate-900">₹${item.lineTotal.toLocaleString('en-IN')}</span>
+              <button type="button" onclick="removeCartItem('${item.id}')" class="w-7 h-7 rounded-lg bg-rose-100 text-rose-700 hover:bg-rose-200 flex items-center justify-center text-xs" title="Remove">
+                <i class="fa-solid fa-trash"></i>
+              </button>
+            </div>
+          </div>
+        `).join('');
+      }
+
+      recalculateCartTotals();
+    }
+
+    /**
+     * Compute Subtotal, Discount & Grand Total
+     */
+    function getCartFinancials() {
+      let subtotal = 0;
+      const items = [];
+
+      Object.entries(cart).forEach(([skuId, qty]) => {
+        const product = catalog.find(p => p.id === skuId);
+        if (product && qty > 0) {
+          const lineTotal = product.price * qty;
+          subtotal += lineTotal;
+          items.push({
+            id: product.id,
+            sku: product.sku,
+            name: product.name,
+            category: product.category,
+            unit: product.unit,
+            price: product.price,
+            taxRate: product.taxRate || 0,
+            qty,
+            lineTotal
+          });
+        }
+      });
+
+      const discountType = document.getElementById('discount-type').value;
+      const rawDiscountVal = parseFloat(document.getElementById('discount-value').value) || 0;
+      let discountAmount = 0;
+
+      if (rawDiscountVal > 0 && subtotal > 0) {
+        if (discountType === 'percent') {
+          discountAmount = Math.min(subtotal, (subtotal * rawDiscountVal) / 100);
+        } else {
+          discountAmount = Math.min(subtotal, rawDiscountVal);
+        }
+      }
+
+      items.forEach(item => {
+        item.taxRate = 0;
+        item.taxAmount = 0;
+      });
+      const taxTotal = 0;
+      const grandTotal = Math.max(0, Math.round((subtotal - discountAmount) * 100) / 100);
+      return { items, subtotal, discountAmount, taxTotal, grandTotal };
+    }
+
+    function recalculateCartTotals() {
+      const { subtotal, discountAmount, taxTotal, grandTotal } = getCartFinancials();
+      document.getElementById('cart-subtotal').textContent = `₹${subtotal.toLocaleString('en-IN', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`;
+
+      const discountRow = document.getElementById('discount-row');
+      if (discountAmount > 0) {
+        discountRow.style.display = 'flex';
+        document.getElementById('cart-discount-amount').textContent = `- ₹${discountAmount.toLocaleString('en-IN', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`;
+      } else {
+        discountRow.style.display = 'none';
+      }
+
+      document.getElementById('cart-grand-total').textContent = `₹${grandTotal.toLocaleString('en-IN', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`;
+      updateFloatingCartBar();
+    }
+
+    function updateFloatingCartBar() {
+      const { items, grandTotal } = getCartFinancials();
+      const bar = document.getElementById('floating-cart-bar');
+      const isOrderTabActive = !document.getElementById('view-order').classList.contains('hidden');
+
+      if (items.length > 0 && isOrderTabActive) {
+        bar.classList.remove('hidden');
+        document.getElementById('float-items-count').textContent = `${items.length} Item${items.length > 1 ? 's' : ''}`;
+        document.getElementById('float-route-name').textContent = document.getElementById('input-route').value;
+        document.getElementById('float-grand-total').textContent = `₹${grandTotal.toLocaleString('en-IN')}`;
+      } else {
+        bar.classList.add('hidden');
+      }
+    }
+
+    function scrollToCart() {
+      document.getElementById('cart-section').scrollIntoView({ behavior: 'smooth' });
+    }
+
+    /**
+     * Validate Order Form & Build Order Object
+     */
+    function validateAndBuildOrder() {
+      const salesman = currentUser?.name || '';
+      const route = document.getElementById('input-route').value;
+      const shopName = document.getElementById('input-shop-name').value.trim();
+      const address = document.getElementById('input-address').value.trim();
+      const shopType = document.getElementById('input-shop-type').value;
+      const mobile = document.getElementById('input-mobile').value.replace(/\D/g, '');
+      const paymentMode = document.getElementById('input-payment-mode').value;
+      const notes = document.getElementById('input-notes').value.trim();
+      const discountValue = Number(document.getElementById('discount-value').value);
+      const discountType = document.getElementById('discount-type').value;
+
+      const { items, subtotal, discountAmount, taxTotal, grandTotal } = getCartFinancials();
+
+      if (!salesman) {
+        showToast('Please enter Salesman Name.', 'error');
+        document.getElementById('input-salesman').focus();
+        return null;
+      }
+      if (!shopName) {
+        showToast('Please enter Shop / Customer Name.', 'error');
+        document.getElementById('input-shop-name').focus();
+        return null;
+      }
+      if (mobile.length !== 10) {
+        showToast('Please enter a valid 10-digit WhatsApp mobile number.', 'error');
+        document.getElementById('input-mobile').focus();
+        return null;
+      }
+      if (items.length === 0) {
+        showToast('Please add at least 1 item to the order.', 'error');
+        return null;
+      }
+      if (!Number.isFinite(discountValue) || discountValue < 0 ||
+          (discountType === 'percent' && discountValue > 100)) {
+        showToast('Enter a valid discount (percentage must be 0–100%).', 'error');
+        return null;
+      }
+
+      const now = new Date();
+      if (!pendingRequestId) pendingRequestId = createUuid();
+
+      return {
+        id: pendingRequestId,
+        orderId: 'Pending server number',
+        invoiceNo: 'Preview',
+        timestamp: now.toISOString(),
+        dateStr: getTodayDateString(now),
+        timeStr: now.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }),
+        salesman,
+        salesmanId: currentUser.id,
+        route,
+        shopName,
+        shopType,
+        mobile,
+        paymentMode,
+        notes,
+        address,
+        items,
+        subtotal,
+        discountAmount,
+        taxTotal,
+        grandTotal,
+        deliveryStatus: 'submitted',
+        status: 'submitted',
+        paymentStatus: 'Unpaid'
+      };
+    }
+
+    function createUuid() {
+      if (window.crypto?.randomUUID) return window.crypto.randomUUID();
+      const bytes = new Uint8Array(16);
+      window.crypto.getRandomValues(bytes);
+      bytes[6] = (bytes[6] & 0x0f) | 0x40;
+      bytes[8] = (bytes[8] & 0x3f) | 0x80;
+      const hex = [...bytes].map(value => value.toString(16).padStart(2, '0')).join('');
+      return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+    }
+
+    async function persistOrder(order) {
+      const { data: orderId, error } = await supabase().rpc('create_order', {
+        p_order: {
+          request_id: order.id,
+          customer_name: order.shopName,
+          customer_phone: order.mobile,
+          delivery_address: order.address,
+          route: order.route,
+          notes: order.notes,
+          payment_method: order.paymentMode,
+          discount_amount: order.discountAmount,
+          items: order.items.map(item => ({ product_id: item.id, quantity: item.qty }))
+        }
+      });
+      if (error) throw error;
+      await loadPersistedData();
+      const saved = orders.find(item => item.id === orderId);
+      if (!saved) throw new Error('The server saved the order, but it could not be loaded. Refresh the order history.');
+      pendingRequestId = null;
+      updateTopStats();
+      renderOrderHistory();
+      return saved;
+    }
+
+    /**
+     * Format Order into Crisp WhatsApp Receipt Text
+     */
+    function generateWhatsAppMessage(order) {
+      const lines = [
+        `*BHAVYA ENTERPRISES — NASHIK*`,
+        `_Wholesale Order Receipt_`,
+        `────────────────────`,
+        `*Order ID:* ${order.orderId}`,
+        `*Date:* ${order.dateStr} (${order.timeStr})`,
+        `*Route:* ${order.route}`,
+        `*Shop:* ${order.shopName} (${order.shopType})`,
+        ...(order.address ? [`*Address:* ${order.address}`] : []),
+        `*Salesman:* ${order.salesman}`,
+        `────────────────────`,
+        `*ITEMS ORDERED:*`
+      ];
+
+      order.items.forEach((item, idx) => {
+        lines.push(`${idx + 1}. *${item.name}*`);
+        lines.push(`   ${item.qty} ${item.unit} × ₹${item.price} = *₹${item.lineTotal.toLocaleString('en-IN')}*`);
+      });
+
+      lines.push(`────────────────────`);
+      lines.push(`Subtotal: ₹${order.subtotal.toLocaleString('en-IN')}`);
+      if (order.discountAmount > 0) {
+        lines.push(`Discount: -₹${order.discountAmount.toLocaleString('en-IN')}`);
+      }
+      lines.push(`*GRAND TOTAL: ₹${order.grandTotal.toLocaleString('en-IN')}*`);
+      lines.push(`*Payment Mode:* ${order.paymentMode}`);
+      if (order.notes) {
+        lines.push(`*Note:* ${order.notes}`);
+      }
+      lines.push(`────────────────────`);
+      lines.push(`Thank you for ordering with Bhavya Enterprises, Nashik!`);
+
+      return lines.join('\n');
+    }
+
+    /**
+     * Save Order & Launch WhatsApp Bill
+     */
+    async function saveAndSendWhatsApp() {
+      const order = validateAndBuildOrder();
+      if (!order) return;
+      const whatsappWindow = window.mobileRuntime.isNative ? null : window.open('about:blank', '_blank');
+      setOrderSaving(true);
+      let saved;
+      try {
+        saved = await persistOrder(order);
+      } catch (error) {
+        if (whatsappWindow) whatsappWindow.close();
+        showToast(`Order was not saved: ${error.message}`, 'error');
+        return;
+      } finally {
+        setOrderSaving(false);
+      }
+      const messageText = generateWhatsAppMessage(saved);
+      const waUrl = `https://wa.me/91${saved.mobile}?text=${encodeURIComponent(messageText)}`;
+      resetOrderForm(false);
+      showToast(`Order ${saved.orderId} saved.`, 'success');
+      try {
+        if (window.mobileRuntime.isNative) {
+          await window.mobileRuntime.openExternalUrl(waUrl);
+        } else if (whatsappWindow) {
+          whatsappWindow.location.href = waUrl;
+        } else {
+          showToast('Order saved. Allow pop-ups to open WhatsApp.', 'info');
+        }
+      } catch (error) {
+        showToast(`Order saved, but WhatsApp could not be opened: ${error.message}`, 'error');
+      }
+    }
+
+    /**
+     * Save Order Without Opening WhatsApp
+     */
+    async function saveOrderOnly() {
+      const order = validateAndBuildOrder();
+      if (!order) return;
+      setOrderSaving(true);
+      try {
+        const saved = await persistOrder(order);
+        showToast(`Order ${saved.orderId} saved to Dispatch Ledger.`, 'success');
+        resetOrderForm(false);
+      } catch (error) {
+        showToast(`Order was not saved: ${error.message}`, 'error');
+      } finally {
+        setOrderSaving(false);
+      }
+    }
+
+    function setOrderSaving(isSaving) {
+      [
+        ['save-order-whatsapp', 'Save & Send WhatsApp Bill'],
+        ['save-order-only', 'Save Invoice']
+      ].forEach(([id, label]) => {
+        const button = document.getElementById(id);
+        button.disabled = isSaving;
+        button.setAttribute('aria-busy', String(isSaving));
+        button.querySelector('span').textContent = isSaving ? 'Saving…' : label;
+      });
+    }
+
+    /**
+     * Copy Formatted Order Text to Clipboard (execCommand fallback safe)
+     */
+    async function copyOrderText() {
+      const order = validateAndBuildOrder();
+      if (!order) return;
+
+      const text = generateWhatsAppMessage(order);
+      try {
+        await window.mobileRuntime.copyText(text);
+        showToast('Order summary copied! Ready to paste in WhatsApp.', 'info');
+      } catch (error) {
+        if (!window.mobileRuntime.isNative && copyStringToClipboard(text)) {
+          showToast('Order summary copied! Ready to paste in WhatsApp.', 'info');
+          return;
+        }
+        showToast(`Could not copy the order summary: ${error.message}`, 'error');
+      }
+    }
+
+    function copyStringToClipboard(str) {
+      const helper = document.getElementById('clipboard-helper');
+      helper.value = str;
+      helper.select();
+      helper.setSelectionRange(0, 99999);
+      try {
+        return document.execCommand('copy');
+      } catch (error) {
+        console.error('Clipboard fallback failed:', error);
+        return false;
+      }
+    }
+
+    /**
+     * Reset Shop & Cart Fields (Keeps Salesman & Route intact for fast next shop entry)
+     */
+    function resetOrderForm(showNotification = false) {
+      document.getElementById('input-shop-name').value = '';
+      document.getElementById('input-address').value = '';
+      document.getElementById('input-mobile').value = '';
+      document.getElementById('input-notes').value = '';
+      document.getElementById('discount-value').value = '0';
+      cart = {};
+      pendingRequestId = null;
+      renderOrderCatalog();
+      renderCart();
+      if (showNotification) showToast('Form cleared for next shop.', 'info');
+    }
+
+    /**
+     * =========================================================================
+     * ORDER HISTORY, DELIVERY STATUS & CSV EXPORT ENGINE
+     * =========================================================================
+     */
+    function populateSalesmanFilter() {
+      const select = document.getElementById('filter-salesman');
+      if (currentUser && currentUser.role !== 'Admin') {
+        select.closest('div').classList.add('hidden');
+        select.value = 'ALL';
+        return;
+      }
+      const currentVal = select.value;
+      const uniqueSalesmen = [...new Set(orders.map(o => o.salesman).filter(Boolean))];
+
+      select.innerHTML = `<option value="ALL">All Salesmen</option>` +
+        uniqueSalesmen.map(s => `<option value="${escapeHTML(s)}">${escapeHTML(s)}</option>`).join('');
+
+      if (uniqueSalesmen.includes(currentVal)) {
+        select.value = currentVal;
+      }
+    }
+
+    function renderOrderHistory() {
+      const routeFilter = document.getElementById('filter-route').value;
+      const orderStatusFilter = document.getElementById('filter-order-status').value;
+      const paymentStatusFilter = document.getElementById('filter-payment-status').value;
+      const salesmanFilter = document.getElementById('filter-salesman').value;
+      const customerQuery = document.getElementById('filter-customer').value.trim().toLowerCase();
+      const dateFilter = document.getElementById('filter-date').value;
+
+      const visibleOrders = currentUser && currentUser.role === 'Salesman'
+        ? orders.filter(ord => ord.salesmanId === currentUser.id || ord.salesman === currentUser.name)
+        : orders;
+
+      const filteredOrders = visibleOrders.filter(ord => {
+        const matchRoute = routeFilter === 'ALL' || ord.route === routeFilter;
+        const matchSalesman = salesmanFilter === 'ALL' || ord.salesman === salesmanFilter;
+        const matchCustomer = !customerQuery || [ord.shopName, ord.mobile, ord.orderId, ord.invoiceNo]
+          .some(value => String(value || '').toLowerCase().includes(customerQuery));
+        const orderDate = new Date(ord.timestamp);
+        const localDate = new Date(orderDate.getTime() - orderDate.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+        const matchDate = !dateFilter || localDate === dateFilter;
+
+        const matchOrderStatus = orderStatusFilter === 'ALL' || ord.status === orderStatusFilter;
+        const matchPaymentStatus = paymentStatusFilter === 'ALL' || ord.paymentStatus.toLowerCase() === paymentStatusFilter;
+
+        return matchRoute && matchSalesman && matchOrderStatus && matchPaymentStatus && matchCustomer && matchDate;
+      });
+
+      const container = document.getElementById('orders-history-list');
+
+      if (filteredOrders.length === 0) {
+        container.innerHTML = `
+          <div class="bg-white rounded-2xl border-2 border-dashed border-slate-300 p-8 text-center">
+            <i class="fa-solid fa-clipboard-list text-3xl text-slate-400 mb-2"></i>
+            <p class="text-sm font-bold text-slate-700">No orders found matching selected filters.</p>
+            <p class="text-xs text-slate-500 mt-1">Create a new field order in the "New Order" tab.</p>
+          </div>
+        `;
+        return;
+      }
+
+      container.innerHTML = filteredOrders.map(ord => {
+        const isDelivered = ord.status === 'delivered';
+        const isPaid = ord.paymentStatus === 'Paid';
+        const isPartial = ord.paymentStatus === 'Partial';
+        const itemsSummary = ord.items.map(i => `${i.name} (${i.qty})`).join(', ');
+        const isAdmin = currentUser && currentUser.role === 'Admin';
+        const orderHistory = orderEvents.filter(event => event.order_id === ord.id).map(event => {
+          const actor = users.find(user => user.id === event.actor_id) ||
+            (currentUser?.id === event.actor_id ? currentUser : null);
+          const change = event.from_value && event.to_value ? `: ${event.from_value} → ${event.to_value}` : (event.to_value ? `: ${event.to_value}` : '');
+          return `<li class="py-1">${escapeHTML(new Date(event.created_at).toLocaleString('en-IN'))} — ${escapeHTML(event.event_type.replace(/_/g, ' '))}${escapeHTML(change)} by ${escapeHTML(actor?.name || 'Team member')}</li>`;
+        }).join('');
+        const adminStatusActions = isAdmin ? `
+          <div class="flex flex-wrap items-center gap-2">
+            <label class="text-xs font-bold text-slate-600">Order status
+              <select onchange="updateOrderStatus('${ord.id}', this.value, '${ord.status}')" class="mt-1 min-h-10 rounded-lg border border-slate-300 bg-white px-2 text-xs font-bold" ${['delivered', 'cancelled'].includes(ord.status) ? 'disabled' : ''}>
+                ${['submitted','confirmed','packed','dispatched','delivered','cancelled'].map(status => `<option value="${status}" ${status === ord.status ? 'selected' : ''}>${status[0].toUpperCase() + status.slice(1)}</option>`).join('')}
+              </select>
+            </label>
+            <label class="text-xs font-bold text-slate-600">Payment
+              <select onchange="updatePaymentStatus('${ord.id}', this.value)" class="mt-1 min-h-10 rounded-lg border border-slate-300 bg-white px-2 text-xs font-bold">
+                ${['unpaid','partial','paid'].map(status => `<option value="${status}" ${status.toLowerCase() === ord.paymentStatus.toLowerCase() ? 'selected' : ''}>${status[0].toUpperCase() + status.slice(1)}</option>`).join('')}
+              </select>
+            </label>
+          </div>` : '';
+
+        return `
+          <div class="bg-white rounded-2xl shadow-sm border-2 ${isDelivered ? 'border-emerald-200' : 'border-slate-200'} p-4">
+            <div class="flex flex-wrap items-start justify-between gap-2 border-b border-slate-100 pb-2.5">
+              <div>
+                <div class="flex items-center gap-2">
+                  <span class="text-xs font-black px-2 py-0.5 rounded bg-slate-900 text-white">${escapeHTML(ord.route)}</span>
+                  <span class="text-xs font-bold text-slate-500">${escapeHTML(ord.orderId)} • ${escapeHTML(ord.dateStr)} ${escapeHTML(ord.timeStr)}</span>
+                  <span class="text-[10px] font-extrabold uppercase px-2 py-0.5 rounded ${ord.status === 'cancelled' ? 'bg-rose-100 text-rose-800' : isDelivered ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}">${escapeHTML(ord.status)}</span>
+                </div>
+                <h3 class="text-base font-extrabold text-slate-900 mt-1">${escapeHTML(ord.shopName)}</h3>
+                <p class="text-xs font-semibold text-slate-600">
+                  ${escapeHTML(ord.shopType)} • <a href="tel:+91${ord.mobile}" class="text-indigo-600 underline">+91 ${ord.mobile}</a> • By: ${escapeHTML(ord.salesman)}
+                </p>
+              </div>
+
+              <div class="text-right">
+                <p class="text-lg font-black text-slate-900">₹${Number(ord.grandTotal).toLocaleString('en-IN')}</p>
+                <span class="inline-block text-[11px] font-bold px-2 py-0.5 rounded-full ${isPaid ? 'bg-emerald-100 text-emerald-800' : isPartial ? 'bg-blue-100 text-blue-800' : 'bg-amber-100 text-amber-800'}">
+                  ${escapeHTML(ord.paymentStatus.toUpperCase())} (${escapeHTML(ord.paymentMode)})
+                </span>
+              </div>
+            </div>
+
+            <!-- Itemized Breakdown -->
+            <div class="py-2.5 text-xs text-slate-700 font-medium bg-slate-50 rounded-xl px-3 my-2.5 border border-slate-200/70">
+              <span class="font-extrabold text-slate-900">Items (${ord.items.length}):</span> ${escapeHTML(itemsSummary)}
+              ${ord.notes ? `<p class="mt-1 text-amber-800 font-semibold"><i class="fa-solid fa-note-sticky mr-1"></i>Note: ${escapeHTML(ord.notes)}</p>` : ''}
+            </div>
+            <details class="mb-2 text-xs text-slate-600">
+              <summary class="cursor-pointer min-h-9 flex items-center font-bold">Order change history (${orderEvents.filter(event => event.order_id === ord.id).length})</summary>
+              <ul class="list-disc pl-5">${orderHistory || '<li>History is not available.</li>'}</ul>
+            </details>
+
+            <!-- Quick Delivery & Payment Action Buttons -->
+            <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
+              ${adminStatusActions}
+
+              <div class="flex items-center gap-1.5">
+                <button type="button" onclick="openInvoiceModal('${ord.orderId}')"
+                  class="px-3 py-2 rounded-xl bg-slate-900 text-white text-xs font-extrabold flex items-center gap-1"><i class="fa-solid fa-eye"></i><span>View / Print</span></button>
+                <button type="button" onclick="downloadInvoice('${ord.orderId}')"
+                  class="px-3 py-2 rounded-xl bg-brand-50 text-brand-700 border border-brand-200 text-xs font-extrabold flex items-center gap-1"><i class="fa-solid fa-download"></i><span>Download</span></button>
+                <button type="button" onclick="resendOrderWhatsApp('${ord.orderId}')"
+                  class="px-3 py-2 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100 text-xs font-extrabold flex items-center gap-1" title="Resend WhatsApp Bill">
+                  <i class="fa-brands fa-whatsapp text-sm"></i>
+                  <span>WhatsApp</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    async function updateOrderStatus(orderId, status, previousStatus) {
+      if (!currentUser || currentUser.role !== 'Admin') return;
+      const confirmingCancel = status === 'cancelled';
+      if (confirmingCancel && !window.confirm('Cancel this order? Its invoice and history will be retained.')) {
+        renderOrderHistory();
+        return;
+      }
+      if (status === previousStatus) return;
+      const { error } = await supabase().rpc('update_order_status', {
+        p_order_id: orderId,
+        p_status: status,
+        p_confirm: confirmingCancel
+      });
+      if (error) {
+        showToast(`Status was not changed: ${error.message}`, 'error');
+        renderOrderHistory();
+        return;
+      }
+      try {
+        await loadPersistedData();
+        updateTopStats();
+        renderOrderHistory();
+        showToast('Order status updated.', 'success');
+      } catch (loadError) {
+        showToast(`Status saved, but refresh failed: ${loadError.message}`, 'error');
+      }
+    }
+
+    async function updatePaymentStatus(orderId, status) {
+      if (!currentUser || currentUser.role !== 'Admin') return;
+      const { error } = await supabase().rpc('update_payment_status', { p_order_id: orderId, p_status: status });
+      if (error) {
+        showToast(`Payment status was not changed: ${error.message}`, 'error');
+        renderOrderHistory();
+        return;
+      }
+      try {
+        await loadPersistedData();
+        renderOrderHistory();
+        updateTopStats();
+      } catch (loadError) {
+        showToast(`Payment status saved, but refresh failed: ${loadError.message}`, 'error');
+      }
+    }
+
+    async function resendOrderWhatsApp(orderId) {
+      const ord = orders.find(o => o.orderId === orderId);
+      if (!ord) return;
+      const msg = generateWhatsAppMessage(ord);
+      try {
+        await window.mobileRuntime.openExternalUrl(`https://wa.me/91${ord.mobile}?text=${encodeURIComponent(msg)}`);
+      } catch (error) {
+        showToast(`Could not open WhatsApp: ${error.message}`, 'error');
+      }
+    }
+
+    function previewCurrentOrder() {
+      const order = validateAndBuildOrder();
+      if (!order) return;
+      openInvoiceModalData(order);
+    }
+
+    function openInvoiceModal(orderId) {
+      const order = orders.find(o => o.orderId === orderId);
+      if (!order) return;
+      openInvoiceModalData(order);
+    }
+
+    function openInvoiceModalData(order) {
+      currentInvoiceOrderId = order.orderId;
+      currentInvoiceData = order;
+      const itemRows = order.items.map((item, index) => `
+        <tr><td class="border p-2">${index + 1}</td><td class="border p-2">${escapeHTML(item.name)}<br><span class="text-slate-500">${escapeHTML(item.sku || '')}</span></td><td class="border p-2">${escapeHTML(item.unit)}</td><td class="border p-2 text-right">${item.qty}</td><td class="border p-2 text-right">₹${Number(item.price).toLocaleString('en-IN')}</td><td class="border p-2 text-right font-bold">₹${Number(item.lineTotal).toLocaleString('en-IN')}</td></tr>
+      `).join('');
+      document.getElementById('invoice-modal-content').innerHTML = `
+        <div class="p-5 sm:p-8 text-slate-900">
+          <div class="flex justify-between items-start border-b-2 border-slate-900 pb-4">
+            <div><h1 class="text-2xl font-black">BHAVYA ENTERPRISES</h1><p class="text-sm font-bold text-slate-600">Bhavya Enterprises, Nashik - 422009</p><p class="text-xs mt-1">Paan, Tea &amp; B pure Housekeeping Supplies</p></div>
+            <div class="text-right"><p class="text-xs font-bold text-slate-500">WHOLESALE INVOICE</p><p class="text-lg font-black">${escapeHTML(order.invoiceNo || order.orderId)}</p></div>
+          </div>
+          <div class="grid grid-cols-2 gap-4 py-4 text-sm">
+            <div><p class="font-bold">Bill To</p><p class="font-black">${escapeHTML(order.shopName)}</p><p>${escapeHTML(order.shopType)}</p><p>+91 ${escapeHTML(order.mobile)}</p>${order.address ? `<p>${escapeHTML(order.address)}</p>` : ''}</div>
+            <div class="text-right"><p><strong>Date:</strong> ${escapeHTML(order.dateStr)} ${escapeHTML(order.timeStr)}</p><p><strong>Route:</strong> ${escapeHTML(order.route)}</p><p><strong>Salesman:</strong> ${escapeHTML(order.salesman)}</p><p><strong>Payment:</strong> ${escapeHTML(order.paymentMode)}</p></div>
+          </div>
+          <table class="w-full text-xs sm:text-sm border-collapse"><thead><tr class="bg-slate-900 text-white"><th class="border p-2">#</th><th class="border p-2 text-left">Item / SKU</th><th class="border p-2 text-left">Unit</th><th class="border p-2 text-right">Qty</th><th class="border p-2 text-right">Rate</th><th class="border p-2 text-right">Amount</th></tr></thead><tbody>${itemRows}</tbody></table>
+          <div class="ml-auto w-full sm:w-72 mt-4 text-sm space-y-1">
+            <div class="flex justify-between"><span>Subtotal</span><strong>₹${Number(order.subtotal).toLocaleString('en-IN')}</strong></div>
+            ${order.discountAmount > 0 ? `<div class="flex justify-between"><span>Discount</span><strong>-₹${Number(order.discountAmount).toLocaleString('en-IN')}</strong></div>` : ''}
+            <div class="flex justify-between border-t-2 border-slate-900 pt-2 text-lg"><strong>Grand Total</strong><strong>₹${Number(order.grandTotal).toLocaleString('en-IN')}</strong></div>
+          </div>
+          ${order.notes ? `<p class="mt-4 text-sm"><strong>Delivery Note:</strong> ${escapeHTML(order.notes)}</p>` : ''}
+          <div class="mt-12 flex justify-between text-xs"><p>Customer Signature</p><p>For Bhavya Enterprises</p></div>
+        </div>`;
+      document.getElementById('invoice-modal').classList.remove('hidden');
+    }
+
+    function closeInvoiceModal() {
+      document.getElementById('invoice-modal').classList.add('hidden');
+      currentInvoiceOrderId = null;
+      currentInvoiceData = null;
+    }
+
+    function printOrShareInvoice() {
+      if (window.mobileRuntime.isNative) {
+        downloadInvoicePdf();
+        return;
+      }
+      window.print();
+    }
+
+    async function downloadInvoicePdf() {
+      if (!currentInvoiceData) return;
+      const invoiceId = currentInvoiceData.invoiceNo || currentInvoiceData.orderId;
+      try {
+        const result = await window.mobileRuntime.generateInvoicePdf(
+          document.getElementById('invoice-modal-content'),
+          `${invoiceId}.pdf`
+        );
+        showToast(result === 'shared' ? 'Invoice PDF is ready to share or print.' : 'Invoice PDF downloaded.', 'success');
+      } catch (error) {
+        showToast(`Could not create or share the invoice PDF: ${error.message}`, 'error');
+      }
+    }
+
+    function downloadCurrentInvoice() {
+      if (!currentInvoiceData) return;
+      downloadInvoiceData(currentInvoiceData);
+    }
+
+    function downloadInvoice(orderId) {
+      const order = orders.find(o => o.orderId === orderId);
+      if (!order) return;
+      openInvoiceModalData(order);
+      downloadInvoiceData(order);
+    }
+
+    async function downloadInvoiceData(order) {
+      const content = '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Invoice ' +
+        escapeHTML(order.invoiceNo || order.orderId) +
+        '</title><style>body{margin:0;font:14px Arial,sans-serif;color:#0f172a}.invoice-document>div{padding:24px}.invoice-document>div>div:first-child{display:flex;justify-content:space-between;align-items:flex-start;border-bottom:2px solid #0f172a;padding-bottom:16px}.invoice-document>div>div:nth-child(2){display:grid;grid-template-columns:1fr 1fr;gap:16px;padding:16px 0}.invoice-document table{width:100%;border-collapse:collapse;font-size:12px}.invoice-document th,.invoice-document td{border:1px solid #cbd5e1;padding:8px}.invoice-document thead{background:#0f172a;color:#fff}.invoice-document th:nth-child(n+4),.invoice-document td:nth-child(n+4){text-align:right}.invoice-document>div>div:nth-of-type(3){width:100%;max-width:300px;margin:16px 0 0 auto}.invoice-document>div>div:nth-of-type(3)>div{display:flex;justify-content:space-between;padding:4px 0}.invoice-document>div>div:last-child{display:flex;justify-content:space-between;margin-top:48px;font-size:12px}@media(max-width:600px){.invoice-document>div{padding:12px}.invoice-document table{font-size:10px}.invoice-document th,.invoice-document td{padding:4px}}</style></head><body><main class="invoice-document">' +
+        document.getElementById('invoice-modal-content').innerHTML + '</main></body></html>';
+      const blob = new Blob([content], { type: 'text/html;charset=utf-8' });
+      try {
+        const result = await window.mobileRuntime.saveOrShareBlob(
+          blob,
+          `${order.invoiceNo || order.orderId}.html`,
+          'text/html;charset=utf-8',
+          'Bhavya Enterprises invoice'
+        );
+        showToast(result === 'shared' ? 'Invoice file is ready to share.' : 'Printable invoice downloaded.', 'success');
+      } catch (error) {
+        showToast(`Could not save or share the invoice: ${error.message}`, 'error');
+      }
+    }
+
+    /**
+     * One-Click CSV Export for Marg ERP 9+ & Google Sheets
+     * Generates an itemized CSV with Voucher/Order ID, Date, Route, Party Name, Mobile, Item Name, Unit, Qty, Rate, Item Amount, Order Total, Payment & Delivery Status.
+     */
+    function exportOrdersCSV() {
+      const exportOrders = currentUser && currentUser.role === 'Salesman'
+        ? orders.filter(ord => ord.salesmanId === currentUser.id || ord.salesman === currentUser.name)
+        : orders;
+      if (exportOrders.length === 0) {
+        showToast('No orders available to export.', 'error');
+        return;
+      }
+
+      const headers = [
+        'Order_ID',
+        'Invoice_Number',
+        'Date',
+        'Time',
+        'Nashik_Route',
+        'Party_Shop_Name',
+        'WhatsApp_Mobile',
+        'Delivery_Address',
+        'Salesman',
+        'Product_SKU',
+        'Item_Name',
+        'Category',
+        'Unit',
+        'Qty',
+        'Wholesale_Rate_INR',
+        'Line_Total_INR',
+        'Order_Subtotal_INR',
+        'Order_Discount_INR',
+        'Order_Grand_Total_INR',
+        'Payment_Mode',
+        'Payment_Status',
+        'Order_Status',
+        'Notes'
+      ];
+
+      const rows = [headers.join(',')];
+
+      exportOrders.forEach(ord => {
+        ord.items.forEach(item => {
+          const row = [
+            csvEscape(ord.orderId),
+            csvEscape(ord.invoiceNo),
+            csvEscape(ord.dateStr),
+            csvEscape(ord.timeStr),
+            csvEscape(ord.route),
+            csvEscape(ord.shopName),
+            csvEscape(ord.mobile),
+            csvEscape(ord.address || ''),
+            csvEscape(ord.salesman),
+            csvEscape(item.sku || ''),
+            csvEscape(item.name),
+            csvEscape(item.category),
+            csvEscape(item.unit),
+            item.qty,
+            item.price,
+            Number(item.lineTotal),
+            ord.subtotal,
+            ord.discountAmount || 0,
+            ord.grandTotal,
+            csvEscape(ord.paymentMode),
+            csvEscape(ord.paymentStatus),
+            csvEscape(ord.status),
+            csvEscape(ord.notes || '')
+          ];
+          rows.push(row.join(','));
+        });
+      });
+
+      const csvContent = '\uFEFF' + rows.join('\n'); // UTF-8 BOM for Excel / Marg compatibility
+      const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+      window.mobileRuntime.saveOrShareBlob(
+        blob,
+        `Bhavya_Enterprises_Nashik_Orders_${getTodayDateString()}.csv`,
+        'text/csv;charset=utf-8',
+        'Bhavya Enterprises orders CSV'
+      ).then(result => {
+        showToast(result === 'shared' ? 'CSV is ready to share.' : 'CSV exported! Ready for Marg ERP / Google Sheets.', 'success');
+      }).catch(error => {
+        showToast(`Could not export or share the CSV: ${error.message}`, 'error');
+      });
+    }
+
+    function csvEscape(val) {
+      let str = String(val ?? '');
+      if (/^[=+\-@\t\r]/.test(str)) str = `'${str}`;
+      if (str.includes(',') || str.includes('"') || str.includes('\n') || str.includes('\r')) {
+        return `"${str.replace(/"/g, '""')}"`;
+      }
+      return str;
+    }
+
+    function renderTeamRoster() {
+      const container = document.getElementById('team-roster');
+      if (!container || !currentUser || currentUser.role !== 'Admin') return;
+      const today = getTodayDateString();
+      const salesmen = users.filter(u => u.role === 'Salesman');
+      container.innerHTML = salesmen.map(user => {
+        const latest = activityLogs.find(a => a.userId === user.id);
+        const lastLogin = activityLogs.find(a => a.userId === user.id && a.eventType === 'login');
+        const todayOrders = orders.filter(o => o.salesmanId === user.id).filter(o => o.dateStr === today);
+        const todaySales = todayOrders.reduce((sum, o) => sum + Number(o.grandTotal || 0), 0);
+        return `
+          <div class="rounded-xl border-2 ${user.isActive ? 'border-emerald-300 bg-emerald-50/40' : 'border-rose-300 bg-rose-50'} p-3">
+            <div class="flex justify-between items-start gap-2">
+              <div><p class="font-extrabold text-slate-900">${escapeHTML(user.name)}</p><p class="text-xs text-slate-500">${escapeHTML(user.email)} • +91 ${escapeHTML(user.mobile)} • Route: ${escapeHTML(user.route)}</p></div>
+              <span class="text-[10px] font-extrabold px-2 py-1 rounded-full ${user.isActive ? 'bg-emerald-600 text-white' : 'bg-rose-600 text-white'}">${user.isActive ? 'Account active' : 'Disabled'}</span>
+            </div>
+            <div class="grid grid-cols-3 gap-2 mt-3 text-center">
+              <div class="bg-white rounded-lg p-2 border"><p class="text-[9px] text-slate-500 font-bold">LAST LOGIN</p><p class="text-[11px] font-bold">${lastLogin ? escapeHTML(new Date(lastLogin.loginAt).toLocaleString('en-IN')) : 'Never'}</p><p class="text-[9px] text-slate-500">${latest ? `Last event: ${escapeHTML(latest.eventType)}` : ''}</p></div>
+              <div class="bg-white rounded-lg p-2 border"><p class="text-[9px] text-slate-500 font-bold">ORDERS TODAY</p><p class="text-lg font-black">${todayOrders.length}</p></div>
+              <div class="bg-white rounded-lg p-2 border"><p class="text-[9px] text-slate-500 font-bold">SALES TODAY</p><p class="text-lg font-black text-emerald-700">₹${todaySales.toLocaleString('en-IN')}</p></div>
+            </div>
+            <div class="mt-3 flex flex-wrap gap-2">
+              <button type="button" onclick="sendAccountReset('${encodeURIComponent(user.email)}')" class="min-h-10 rounded-lg bg-slate-200 px-3 text-xs font-bold text-slate-800">Send password reset</button>
+              <button type="button" onclick="setSalespersonActive('${user.id}', ${!user.isActive})" class="min-h-10 rounded-lg ${user.isActive ? 'bg-rose-100 text-rose-800' : 'bg-emerald-100 text-emerald-800'} px-3 text-xs font-bold">${user.isActive ? 'Disable account' : 'Reactivate account'}</button>
+            </div>
+          </div>`;
+      }).join('');
+    }
+
+    async function inviteSalesperson() {
+      if (!currentUser || currentUser.role !== 'Admin') return;
+      const name = document.getElementById('invite-name').value.trim();
+      const email = document.getElementById('invite-email').value.trim().toLowerCase();
+      const phone = document.getElementById('invite-mobile').value.replace(/\D/g, '');
+      const route = document.getElementById('invite-route').value;
+      if (!name || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || phone.length !== 10) {
+        showToast('Enter a name, valid email, and 10-digit mobile number.', 'error');
+        return;
+      }
+      const { error } = await supabase().functions.invoke('invite-salesperson', {
+        body: { name, email, phone, route, platform: window.mobileRuntime.isNative ? 'native' : 'web' }
+      });
+      if (error) {
+        showToast(`Invitation failed: ${error.message}`, 'error');
+        return;
+      }
+      try {
+        await loadPersistedData();
+        renderTeamRoster();
+        document.getElementById('invite-name').value = '';
+        document.getElementById('invite-email').value = '';
+        document.getElementById('invite-mobile').value = '';
+        showToast(`Invitation sent to ${email}.`, 'success');
+      } catch (loadError) {
+        showToast(`Invitation sent, but roster refresh failed: ${loadError.message}`, 'error');
+      }
+    }
+
+    async function sendAccountReset(email) {
+      if (!currentUser || currentUser.role !== 'Admin') return;
+      email = decodeURIComponent(email);
+      if (!window.confirm(`Send a password reset email to ${email}?`)) return;
+      const { error } = await supabase().auth.resetPasswordForEmail(email, {
+        redirectTo: window.mobileRuntime.authRedirectUrl
+      });
+      if (error) showToast(`Reset email failed: ${error.message}`, 'error');
+      else showToast('If that account exists, a reset email has been sent.', 'success');
+    }
+
+    async function setSalespersonActive(userId, isActive) {
+      if (!currentUser || currentUser.role !== 'Admin') return;
+      const verb = isActive ? 'reactivate' : 'disable';
+      if (!window.confirm(`Are you sure you want to ${verb} this account?`)) return;
+      const { error } = await supabase().rpc('set_salesperson_active', {
+        p_user_id: userId,
+        p_active: isActive
+      });
+      if (error) {
+        showToast(`Account was not updated: ${error.message}`, 'error');
+        return;
+      }
+      try {
+        await loadPersistedData();
+        renderTeamRoster();
+        showToast(`Salesperson account ${isActive ? 'reactivated' : 'disabled'}.`, 'success');
+      } catch (loadError) {
+        showToast(`Account updated, but roster refresh failed: ${loadError.message}`, 'error');
+      }
+    }
+
+    /**
+     * =========================================================================
+     * EDITABLE PRODUCT CATALOG MANAGER (ADD / EDIT / DELETE SKUs)
+     * =========================================================================
+     */
+    function renderCatalogManagerList() {
+      const query = document.getElementById('manage-catalog-search').value.trim().toLowerCase();
+      const filtered = catalog.filter(item =>
+        item.name.toLowerCase().includes(query) ||
+        item.sku.toLowerCase().includes(query) ||
+        item.category.toLowerCase().includes(query)
+      );
+
+      document.getElementById('total-sku-count').textContent = catalog.length;
+      const container = document.getElementById('catalog-manager-list');
+
+      if (filtered.length === 0) {
+        container.innerHTML = `<p class="py-6 text-center text-sm font-semibold text-slate-500">No matching SKUs found.</p>`;
+        return;
+      }
+
+      container.innerHTML = filtered.map(item => `
+        <div class="py-3 flex items-center justify-between gap-3">
+          <div class="min-w-0 flex-1">
+            <span class="text-[10px] font-extrabold uppercase tracking-wider text-brand-700 bg-brand-50 px-2 py-0.5 rounded">
+              ${escapeHTML(item.category)}
+            </span>
+            <span class="ml-1 text-[10px] font-bold ${item.isActive ? 'text-emerald-700' : 'text-rose-700'}">${item.isActive ? 'ACTIVE' : 'INACTIVE'}</span>
+            <p class="text-[11px] font-bold text-slate-500 mt-1">SKU: ${escapeHTML(item.sku)}</p>
+            <p class="text-sm font-extrabold text-slate-900 mt-1 truncate">${escapeHTML(item.name)}</p>
+            <p class="text-xs font-semibold text-slate-500">Unit: ${escapeHTML(item.unit)} • Wholesale Rate: <strong class="text-slate-900">₹${item.price}</strong></p>
+          </div>
+          <div class="flex items-center gap-1.5 shrink-0">
+            <button type="button" onclick="startEditSku('${item.id}')" class="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold">
+              <i class="fa-solid fa-pen mr-1"></i>Edit
+            </button>
+            <button type="button" onclick="deleteSku('${item.id}')" class="px-3 py-2 rounded-xl ${item.isActive ? 'bg-rose-50 hover:bg-rose-100 text-rose-600' : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-700'} text-xs font-bold" title="${item.isActive ? 'Deactivate product' : 'Reactivate product'}">
+              ${item.isActive ? 'Deactivate' : 'Reactivate'}
+            </button>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    async function saveSkuItem() {
+      if (!currentUser || currentUser.role !== 'Admin') return;
+      const editId = document.getElementById('edit-sku-id').value;
+      const sku = document.getElementById('sku-code').value.trim().toUpperCase();
+      const name = document.getElementById('sku-name').value.trim();
+      const category = document.getElementById('sku-category').value;
+      const unit = document.getElementById('sku-unit').value.trim();
+      const price = parseFloat(document.getElementById('sku-price').value);
+      const description = document.getElementById('sku-description').value.trim();
+
+      if (!sku || !name || !unit || !Number.isFinite(price) || price < 0) {
+        showToast('Enter SKU, product name, unit, and a nonnegative product price.', 'error');
+        return;
+      }
+      const duplicate = catalog.some(item => item.sku.toLowerCase() === sku.toLowerCase() && item.id !== editId);
+      if (duplicate) {
+        showToast('That SKU already exists. Choose a unique product code.', 'error');
+        return;
+      }
+
+      const product = { sku, name, category, unit, price, tax_rate: 0, description };
+      const query = supabase().from('products');
+      const { error } = editId
+        ? await query.update(product).eq('id', editId)
+        : await query.insert(product);
+      if (error) {
+        showToast(`Product was not saved: ${error.message}`, 'error');
+        return;
+      }
+      try {
+        await loadPersistedData();
+        cancelEditSku();
+        renderCatalogManagerList();
+        renderOrderCatalog();
+        renderCart();
+        showToast(`${editId ? 'Updated' : 'Added'} "${name}".`, 'success');
+      } catch (loadError) {
+        showToast(`Product saved, but the catalog could not be refreshed: ${loadError.message}`, 'error');
+      }
+    }
+
+    function startEditSku(skuId) {
+      const item = catalog.find(p => p.id === skuId);
+      if (!item) return;
+
+      document.getElementById('edit-sku-id').value = item.id;
+      document.getElementById('sku-code').value = item.sku;
+      document.getElementById('sku-name').value = item.name;
+      document.getElementById('sku-category').value = item.category;
+      document.getElementById('sku-unit').value = item.unit;
+      document.getElementById('sku-price').value = item.price;
+      document.getElementById('sku-description').value = item.description || '';
+
+      document.getElementById('catalog-form-title').innerHTML = `<i class="fa-solid fa-pen-to-square text-brand-600 mr-1.5"></i>Edit Wholesale SKU`;
+      document.getElementById('save-sku-btn-text').textContent = 'Update Product';
+      document.getElementById('cancel-edit-sku-btn').classList.remove('hidden');
+
+      document.getElementById('view-catalog').scrollIntoView({ behavior: 'smooth' });
+    }
+
+    function cancelEditSku() {
+      document.getElementById('edit-sku-id').value = '';
+      document.getElementById('sku-code').value = '';
+      document.getElementById('sku-name').value = '';
+      document.getElementById('sku-unit').value = '';
+      document.getElementById('sku-price').value = '';
+      document.getElementById('sku-description').value = '';
+
+      document.getElementById('catalog-form-title').innerHTML = `<i class="fa-solid fa-plus-circle text-brand-600 mr-1.5"></i>Add New Wholesale SKU`;
+      document.getElementById('save-sku-btn-text').textContent = 'Save Product to Catalog';
+      document.getElementById('cancel-edit-sku-btn').classList.add('hidden');
+    }
+
+    async function deleteSku(skuId) {
+      if (!currentUser || currentUser.role !== 'Admin') return;
+      const item = catalog.find(product => product.id === skuId);
+      if (!item) return;
+      const nextActive = !item.isActive;
+      const action = nextActive ? 'reactivate' : 'deactivate';
+      if (!window.confirm(`${action[0].toUpperCase() + action.slice(1)} "${item.name}"?`)) return;
+      const { error } = await supabase().from('products').update({ is_active: nextActive }).eq('id', skuId);
+      if (error) {
+        showToast(`Product could not be ${action}d: ${error.message}`, 'error');
+        return;
+      }
+      try {
+        if (!nextActive) delete cart[skuId];
+        await loadPersistedData();
+        renderCatalogManagerList();
+        renderOrderCatalog();
+        renderCart();
+        showToast(`Product ${action}d. Existing orders are unchanged.`, 'info');
+      } catch (loadError) {
+        showToast(`Product updated, but the catalog could not be refreshed: ${loadError.message}`, 'error');
+      }
+    }
+
+    /**
+     * Utility Helpers
+     */
+    function getTodayDateString(dateObj = new Date()) {
+      const dd = String(dateObj.getDate()).padStart(2, '0');
+      const mm = String(dateObj.getMonth() + 1).padStart(2, '0');
+      const yyyy = dateObj.getFullYear();
+      return `${dd}-${mm}-${yyyy}`;
+    }
+
+    function escapeHTML(str) {
+      return String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#039;');
+    }
+  </script>
+</body>
+</html>

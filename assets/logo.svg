@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <rect width="1024" height="1024" rx="190" fill="#ea580c"/>
+  <path d="M512 170 842 350v324L512 854 182 674V350z" fill="#c2410c"/>
+  <path d="M512 218 796 373v278L512 806 228 651V373z" fill="#ea580c"/>
+  <text x="512" y="602" fill="#fff" font-family="Arial, Helvetica, sans-serif" font-size="310" font-weight="800" text-anchor="middle" letter-spacing="-18">BE</text>
+</svg>

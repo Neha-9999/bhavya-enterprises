@@ -1,0 +1,2 @@
+[functions.invite-salesperson]
+verify_jwt = true
